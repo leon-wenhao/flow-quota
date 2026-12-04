@@ -1,5 +1,19 @@
 # 提醒版实施与验证记录
 
+## 0.1.14 双端正式发布与体验升级（2026-12-04）
+
+已通过 `scripts/publish_dual.py --activate-manifest` 完成 `0.1.14`（build 35）GitHub 与 Gitee 双端正式发布与更新源激活。tag `v0.1.14` 精确指向源码提交 `cca1b5bbf0c999c86d2352d77eb9aa532d59d7d7`；发布后补充的 `gitee_release.py` PATCH `body` 修复（`6337a51`）与本文档更新不改变该 tag。
+
+- **双架构构建与审计**：`arm64` 与 `x86_64` Release 构建、严格 ad-hoc 签名、Sparkle 2.10.1 嵌套签名、架构／版本／最低 macOS 14 及应用文件白名单审计全部通过。
+  - `FlowQuota-0.1.14-arm64.dmg`：SHA-256 `d0bb39db2c774d117f838235cee089cd39d34e71645cf28c51274f15899c779d`
+  - `FlowQuota-0.1.14-x86_64.dmg`：SHA-256 `f0222cdc2f48d9eecb0a70cf59d741ddc4204559ad2cfe1b1ea367e673d5c08c`
+- **双端校验与激活**：GitHub 与 Gitee 各 8 项白名单附件上传并匿名 SHA-256 核验通过；Gitee `codex/update-feeds` 固定签名清单推送并匿名回读一致，GitHub `latest` 已激活；发布回执保存于 `.artifacts/releases/FlowQuota-0.1.14-build-35-publication.json`。
+- **主要变更**：
+  - 归因核对：分钟级合法来源略超接口父项时按方向占比平滑归一，仅数据无效或身份冲突回退未识别；Clash／Mihomo 来源上限提升至 512 项（表行数上限 65536），新增通用根域名聚合与短连接增量计入；Mihomo 本机 Unix Socket 读写循环统一改用 `poll(2)` 避免 Darwin `AF_UNIX` 超时报错。
+  - 实时联网进程：支持打开即读与可选 2 秒窗口内实时刷新（严格仅内存展示，关闭或切网即清空）；`nettop` 跳过空闲监听行并解析 `<->` 远端 IP。
+  - 原生 UI 与交互：应用列表与菜单栏 Top 5 合并同应用直连与 Clash 流量并展示原生预缩放图标与占比条；统一全应用上传（青色）／下载（蓝色）配色与不透明原生卡片；精简菜单栏底栏与未连接引导页；修复菜单栏弹窗开关、多桌面空间跳转（`moveToActiveSpace` + `fullScreenAuxiliary`）及启动建基线过渡期误报警告。
+- **验证边界**：`FlowQuotaCoreTests`、`FlowQuotaStoreTests`、`FlowQuotaPlatformTests`、`FlowQuotaAgentTests`（54/54）及 `FlowQuotaAppTests` 全部逻辑用例通过（4 个依赖真实图形会话 `NSWindow`/`bitmapImageRep` 的 UI 测试在无头终端中跳过）。未在热点下制造实验流量；仍为 ad-hoc 签名、未 Apple 公证；真实跨版本替换、Intel／macOS 14 真机与不同国内网络可达性仍待实机验收。
+
 ## 自动版本查询与菜单文案（2026-11-09）
 
 按用户新要求移除右键菜单入口的省略号，保留原导航与动作。新增“自动检查新版本”原生开关，默认开启并保存显式关闭选择；启动至少 30 秒后查询，成功间隔 24 小时，失败至少间隔 1 小时，尝试与成功时间跨重启保留。应用后台循环复用既有轮询，不依赖面板显示、采集启停或网络类别，普通、热点／高成本和未知网络均可查询；唤醒后在下一轮处理到期检查。

@@ -1,6 +1,6 @@
 # macOS 双平台发布
 
-GitHub `leon-wenhao/flow-quota` 与 Gitee `Leon-wh/flow-quota` 维护同一份源码、版本和 tag。DMG 仅作为 Release 附件，构建一次、签名一次，再将相同字节发布到两端。0.1.13 已双端发布并完成八项附件核验，Gitee 固定签名清单与 GitHub latest 已激活。Gitee Release API 凭据仍待配置，本次使用登录网页上传；真实客户端跨版本安装及不同国内网络可达性尚未验收。详细状态见 [双平台方案](gitee-distribution-plan.md)。
+GitHub `leon-wenhao/flow-quota` 与 Gitee `Leon-wh/flow-quota` 维护同一份源码、版本和 tag。DMG 仅作为 Release 附件，构建一次、签名一次，再将相同字节发布到两端。0.1.14（build 35）已通过 `scripts/publish_dual.py` 完成全自动双端发布、八项附件匿名 SHA-256 核验、Gitee 固定签名清单推送回读及 GitHub latest 激活。真实客户端跨版本安装及不同国内网络可达性尚未验收。详细状态见 [双平台方案](gitee-distribution-plan.md)。
 
 ## 日常提交
 
