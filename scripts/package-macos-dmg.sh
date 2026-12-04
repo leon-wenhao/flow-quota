@@ -23,9 +23,11 @@ MOUNT="/Volumes/$VOLUME"
     rmdir "$WORK"
     exit 1
 }
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 MOUNTED=false
 cleanup() {
     if $MOUNTED; then
+        "$LSREGISTER" -u "$MOUNT/Flow Quota.app" 2>/dev/null || true
         if ! /usr/sbin/diskutil eject "$MOUNT"; then
             echo "Could not eject temporary DMG; preserved workspace: $WORK" >&2
             return 1
@@ -66,6 +68,9 @@ for attempt in 1 2 3 4 5; do
     sleep 1
 done
 [[ -s "$MOUNT/.DS_Store" ]] || { echo 'Finder did not write DMG layout metadata.' >&2; exit 1; }
+# Unregister the temporary mounted app before ejecting so LaunchServices does not
+# retain a ghost /Volumes/Flow Quota X.Y.Z entry that shadows /Applications during updates.
+"$LSREGISTER" -u "$MOUNT/Flow Quota.app" 2>/dev/null || true
 /usr/sbin/diskutil eject "$MOUNT"
 MOUNTED=false
 if [[ "${SYSTEM_VERSION%%.*}" -ge 27 ]]; then

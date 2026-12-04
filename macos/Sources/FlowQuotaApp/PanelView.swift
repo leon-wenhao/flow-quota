@@ -48,7 +48,7 @@ struct PanelView: View {
                     }
                     .settingsAction(prominent: true)
                 }
-                if feedback.working || feedback.hasError {
+                if feedback.working || (state.connected ? feedback.hasError : state.errorMessage != nil) {
                     ServiceFeedback(state: state)
                 }
                 HStack(spacing: 10) {
