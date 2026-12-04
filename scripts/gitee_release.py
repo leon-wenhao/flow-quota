@@ -121,7 +121,9 @@ class GiteeRelease:
         self.verify()
         if self.release["prerelease"]:
             self.api.write("/releases/" + str(self.release["id"]), {
-                "tag_name": self.tag, "name": self.manifest["version"], "prerelease": "false"}, "PATCH")
+                "tag_name": self.tag, "name": self.manifest["version"],
+                "body": (self.bundle / "RELEASE-NOTES.md").read_text(),
+                "prerelease": "false"}, "PATCH")
         # Public readback covers PATCH success followed by a lost response.
         published = [r for r in self.api.releases() if r["tag_name"] == self.tag]
         if (len(published) != 1 or published[0]["prerelease"] or
