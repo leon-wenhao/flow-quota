@@ -105,10 +105,16 @@ struct PreferencesWindowView: View {
         case .general: SettingsView(state: state)
         case .about: AboutView(state: state)
         case .help:
-            SetupView(state: state) {
-                hasReadLocalSetup = true
-                navigation.select(.applications)
-            }
+            SetupView(
+                state: state,
+                continueToOverview: {
+                    hasReadLocalSetup = true
+                    navigation.select(.applications)
+                },
+                openGeneral: {
+                    navigation.select(.general)
+                }
+            )
         }
     }
 }
