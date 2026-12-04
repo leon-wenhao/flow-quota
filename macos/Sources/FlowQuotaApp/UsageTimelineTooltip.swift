@@ -3,7 +3,6 @@ import SwiftUI
 /// All displayed sources in the hovered interval/direction, without changing layout.
 struct UsageTimelineTooltip: View {
     let selection: UsageStackSelection
-    let sourceIDs: [String]
     var processSelection: UsageStackSelection?
     var isInterface = false
 
@@ -14,7 +13,7 @@ struct UsageTimelineTooltip: View {
 
     static let width: CGFloat = 272
     var height: CGFloat {
-        selection.totalBytes == nil ? 72 : 92 + CGFloat(shownEvidence.count) * 18
+        selection.totalBytes == nil ? 72 : 92 + CGFloat(shownEvidence.count) * 18 + (evidence.count > 8 ? 28 : 0)
     }
 
     var body: some View {
@@ -38,6 +37,10 @@ struct UsageTimelineTooltip: View {
                         row(app)
                     }
                 }
+                if evidence.count > shownEvidence.count {
+                    Text("另有 \(evidence.count - shownEvidence.count) 项，完整来源见下方排行")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             } else {
                 Text("未观测，用量未知").font(.caption).foregroundStyle(.secondary)
             }
@@ -48,7 +51,7 @@ struct UsageTimelineTooltip: View {
     private func row(_ app: UsageApplicationSource) -> some View {
         let selected = selection.source?.id == app.id
         return HStack(spacing: 6) {
-            Circle().fill(UsageChartPalette.color(app.id, sources: sourceIDs)).frame(width: 7, height: 7)
+            Circle().fill(UsageChartPalette.color(app.id)).frame(width: 7, height: 7)
             Text(app.name).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             Text(UsageFormatter.bytes(selection.direction.bytes(upload: app.uploadedBytes, download: app.downloadedBytes)))

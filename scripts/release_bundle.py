@@ -98,54 +98,20 @@ def _checksums(assets):
 
 
 def _notes(version, build, minimum):
-    # Fixed user-facing notes keep local build paths out of release attachments.
-    return """# {version}
-
-## 功能概述
-
-Flow Quota 在 macOS 菜单栏提供流量采样统计、应用用量分析和分时图表，
-分别统计普通网络与热点／高成本网络，支持每日阈值和短时大流量预警。
-达到阈值时只发送通知，不阻断连接。统计仅覆盖服务运行期间观测到的增量，
-应用归因可能重叠，不等同于接口总量或运营商账单。
-
-## 更新摘要
-
-- 更新更稳：GitHub 检查失败时改用 Gitee 固定签名清单，不再依赖发行版正文。
-- 用量核对：应用、图表与菜单栏统一按接口分钟核对来源，无法确认或冲突的部分保留为“其他未识别”。
-- 界面整理：优化偏好设置侧栏，新增“关于”页面集中展示版本、手动检查更新与项目入口；自动检查开关保留在通用设置。
-
-## 统计说明
-
-Mac 总量由单一物理接口独立统计，应用合计不作为接口总量。
-VPN／代理来源明细目前仅支持 Clash／Mihomo，实际接入 Clash Verge 本地接口；
-来源不足的流量保留为“其他未识别（Clash）”，不猜测或缩放凑数。
-统计只覆盖有效观测区间，启动、暂停、重启或采样间断期间的未知流量不补算。
-
-## 系统与安装包
-
-- 最低系统：macOS {minimum}。
-- Apple silicon：FlowQuota-{version}-arm64.dmg（arm64）。
-- Intel：FlowQuota-{version}-x86_64.dmg（x86_64）。
-- 签名：本地 ad-hoc 签名，尚未完成 Apple 公证（notarized: false）。
-
-## 首次打开
-
-打开适合本机架构的 DMG，将左侧 Flow Quota 拖入右侧 Applications 后启动。
-安装窗口提供拖拽箭头，底部可查看安装提示及“安装说明.txt”。
-由于此版本使用 ad-hoc 签名且未公证，macOS 可能提示无法验证开发者。
-确认下载来源可信后，在“系统设置 → 隐私与安全性”中使用系统提供的
-“仍要打开”，按系统提示确认。本文不提供绕过安全检查的命令；
-如果系统未提供该选项或仍拒绝启动，请保留提示信息并反馈。
-首次使用时允许通知；通知权限失败可在应用中查看。
-
-## 后续更新
-
-在应用中点击“检查更新”，确认后下载安装并自动替换、重启，无需再次拖拽。
-更新源和安装包使用 Ed25519 签名校验；默认自动查询新版本（设置中可关闭），仅在界面提示，不自动下载或安装。
-""".format(version=version, build=build, minimum=minimum)
+    return "# {version}\n\n## 更新摘要\n\n- 更新流量采样统计与阈值通知。\n\nmacOS {minimum}+，ad-hoc 签名，尚未完成 Apple 公证。\n".format(version=version, minimum=minimum)
 
 
-def prepare_bundle(output, source_manifest, repo, version, build, source_commit):
+def _validate_notes(notes, version):
+    _require(isinstance(notes, str) and 0 < len(notes.encode("utf-8")) <= 65536,
+             "Invalid release notes size")
+    _require(notes.splitlines()[0] == "# " + version and "\0" not in notes,
+             "Release notes must start with the public three-part version")
+    _require(not re.search(r"/(?:Users|private|var/folders)/|file://|(?i:token|password|secret)\s*[=:]", notes),
+             "Release notes contain private paths or credentials")
+    return notes
+
+
+def prepare_bundle(output, source_manifest, repo, version, build, source_commit, notes_path=None):
     """Generate six public metadata files beside two existing DMGs, then validate.
 
     Raises ValueError/OSError for invalid inputs; signs using the local Keychain,
@@ -180,13 +146,15 @@ def prepare_bundle(output, source_manifest, repo, version, build, source_commit)
         "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "packages": packages,
     }
-    release = {"version": version, "build": build, "releaseURL": release_url,
+    notes = _validate_notes(Path(notes_path).read_text(encoding="utf-8") if notes_path else _notes(version, build, minimum), version)
+    notes_digest = hashlib.sha256(notes.encode("utf-8")).hexdigest()
+    release = {"notesSHA256": notes_digest, "version": version, "build": build, "releaseURL": release_url,
                "minimumSystemVersion": minimum, "assets": assets,
                "signing": "ad-hoc", "notarized": False, "sourceCommit": source_commit}
     _write_json(output / "update-manifest.json", manifest)
     _write_json(output / "release-manifest.json", release)
     (output / "SHA256SUMS").write_text(_checksums(assets), encoding="utf-8")
-    (output / "RELEASE-NOTES.md").write_text(_notes(version, build, minimum), encoding="utf-8")
+    (output / "RELEASE-NOTES.md").write_text(notes, encoding="utf-8")
     sparkle_feed.prepare(output, manifest)
     return validate_bundle(output, repo)
 
@@ -236,7 +204,7 @@ def validate_bundle(output, repo):
         assets.append(asset)
     release = _read_json(output / "release-manifest.json")
     _keys(release, ("version", "build", "releaseURL", "minimumSystemVersion", "assets",
-                    "signing", "notarized", "sourceCommit"))
+                    "signing", "notarized", "sourceCommit", "notesSHA256"))
     source_commit = release["sourceCommit"]
     _require(isinstance(source_commit, str) and re.fullmatch(r"[0-9a-f]{40}", source_commit),
              "Invalid source commit")
@@ -247,14 +215,13 @@ def validate_bundle(output, repo):
     for asset in release["assets"]:
         _keys(asset, ("file", "size", "sha256"))
         _require(type(asset["size"]) is int, "Invalid release asset size")
-    _require(release == {"version": version, "build": build, "releaseURL": release_url,
+    notes = _validate_notes((output / "RELEASE-NOTES.md").read_text(encoding="utf-8"), version)
+    _require(release == {"notesSHA256": hashlib.sha256(notes.encode("utf-8")).hexdigest(), "version": version, "build": build, "releaseURL": release_url,
                         "minimumSystemVersion": minimum, "assets": assets,
                         "signing": "ad-hoc", "notarized": False, "sourceCommit": source_commit},
              "Release manifest mismatch")
     _require((output / "SHA256SUMS").read_text(encoding="utf-8") == _checksums(assets),
              "SHA256SUMS mismatch")
-    _require((output / "RELEASE-NOTES.md").read_text(encoding="utf-8") == _notes(version, build, minimum),
-             "Release notes differ from public template")
     sparkle_feed.validate(output, manifest)
     return manifest, [output / name for name in names + list(METADATA)]
 
@@ -269,6 +236,7 @@ def main(argv=None):
         if command == "prepare":
             child.add_argument("--source-manifest", required=True, type=Path)
             child.add_argument("--source-commit", required=True)
+            child.add_argument("--notes", required=True, type=Path)
             child.add_argument("--version", required=True)
             child.add_argument("--build", required=True)
     args = parser.parse_args(argv)
@@ -276,7 +244,7 @@ def main(argv=None):
         if args.command == "prepare":
             _require(re.fullmatch(r"[1-9][0-9]*", args.build), "Invalid build")
             manifest, assets = prepare_bundle(args.output, args.source_manifest, args.repo,
-                                              args.version, int(args.build), args.source_commit)
+                                              args.version, int(args.build), args.source_commit, args.notes)
         else:
             manifest, assets = validate_bundle(args.output, args.repo)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

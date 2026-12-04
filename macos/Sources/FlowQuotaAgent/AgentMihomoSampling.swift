@@ -81,7 +81,7 @@ extension AgentRuntime {
             uploadedBytes: previous.uploadedBytes, downloadedBytes: previous.downloadedBytes,
             sources: previous.sources, sampledAt: previous.sampledAt,
             message: "Clash 来源识别暂不可用；已观测明细保留，恢复时重建基线。\(error.localizedDescription)",
-            day: previous.day, category: previous.category)
+            day: previous.day, category: previous.category, capacityLimited: previous.capacityLimited)
     }
 
     func pauseMihomoSampling() {
@@ -92,7 +92,7 @@ extension AgentRuntime {
             uploadedBytes: previous.uploadedBytes, downloadedBytes: previous.downloadedBytes,
             sources: previous.sources, sampledAt: previous.sampledAt,
             message: "Flow Quota 已暂停来源采集；这不代表 Clash 已暂停。",
-            day: previous.day, category: previous.category)
+            day: previous.day, category: previous.category, capacityLimited: previous.capacityLimited)
     }
 
     private func mihomoScope() -> String? {

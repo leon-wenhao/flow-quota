@@ -38,7 +38,7 @@ struct TrafficAlertApplicationsView: View {
                 .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 10) {
-                Text("应用／系统服务").frame(maxWidth: .infinity, alignment: .leading)
+                Text("应用／系统服务／访问目标").frame(maxWidth: .infinity, alignment: .leading)
                 column("上传", width: 66)
                 column("下载", width: 66)
                 column("合计", width: 72)
@@ -64,9 +64,14 @@ struct TrafficAlertApplicationsView: View {
         LazyVStack(spacing: 0) {
             ForEach(items) { item in
                 HStack(alignment: .center, spacing: 10) {
-                    Text(item.name).lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .help(item.id)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).lineLimit(2)
+                        if let target = ClashDestination(sourceID: item.id) {
+                            Text(target.attributionNotice).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .help("\(item.name)\n\(item.id)")
                     column(UsageFormatter.bytes(item.uploadedBytes), width: 66)
                     column(UsageFormatter.bytes(item.downloadedBytes), width: 66)
                     column(UsageFormatter.bytes(item.uploadedBytes + item.downloadedBytes), width: 72)

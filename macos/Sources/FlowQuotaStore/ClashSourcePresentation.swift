@@ -11,22 +11,18 @@ extension QuotaStore {
             let parents = try interfaceUsageMinutes(day: query.day, category: query.category).filter {
                 $0.minuteStartMilliseconds >= start && $0.minuteStartMilliseconds < end
             }
-            if !parents.isEmpty {
-                let children = try clashMinuteRows(day: query.day, category: query.category, start: start, end: end)
-                let resolved = try ReconciledTrafficBreakdown.resolveMinutes(interfaceMinutes: parents,
-                    processMinutes: raw, clashMinutes: children)
-                let grouped = try ClashMinuteBreakdown.group(resolved.rows, start: start,
-                    step: Int64(query.bucketMinutes) * 60_000)
-                let timeline = try ApplicationTimelineGrouping.make(query: query, rows: grouped,
-                    clashNotice: resolved.notice)
-                return ApplicationUsageTimeline(query: query, bucketMinutes: timeline.bucketMinutes,
-                    buckets: timeline.buckets, clashNotice: timeline.clashNotice, sourcesResolved: true)
-            }
+            let children = try clashMinuteRows(day: query.day, category: query.category, start: start, end: end)
+            let resolved = try ReconciledTrafficBreakdown.resolveMinutes(interfaceMinutes: parents,
+                processMinutes: raw, clashMinutes: children)
+            let grouped = try ClashMinuteBreakdown.group(resolved.rows, start: start,
+                step: Int64(query.bucketMinutes) * 60_000)
+            let timeline = try ApplicationTimelineGrouping.make(query: query, rows: grouped,
+                clashNotice: resolved.notice)
+            return ApplicationUsageTimeline(query: query, bucketMinutes: timeline.bucketMinutes,
+                buckets: timeline.buckets, clashNotice: timeline.clashNotice, sourcesResolved: true)
         }
-        let children = query.appKey == nil ? try clashMinuteRows(day: query.day, category: query.category, start: start, end: end) : []
-        let result = query.appKey == nil ? try ClashMinuteBreakdown.resolve(processes: raw, sources: children) : (rows: raw, notice: nil)
-        let grouped = try ClashMinuteBreakdown.group(result.rows, start: start, step: Int64(query.bucketMinutes) * 60_000)
-        let timeline = try ApplicationTimelineGrouping.make(query: query, rows: grouped, clashNotice: result.notice)
+        let grouped = try ClashMinuteBreakdown.group(raw, start: start, step: Int64(query.bucketMinutes) * 60_000)
+        let timeline = try ApplicationTimelineGrouping.make(query: query, rows: grouped)
         return ApplicationUsageTimeline(query: query, bucketMinutes: timeline.bucketMinutes,
             buckets: timeline.buckets, clashNotice: timeline.clashNotice, sourcesResolved: true)
     }

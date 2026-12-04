@@ -1,58 +1,68 @@
 import FlowQuotaCore
 import SwiftUI
 
-/// Compact presentation of the shared ranking. A reserved three-row area keeps
-/// polling and category switches from resizing the menu panel under the pointer.
+/// Compact Top-5 ranking for the menu bar popover with native icons and mini share bars.
 struct TopUsageListView: View {
     let state: AppState
     let openApplication: (ApplicationSnapshot) -> Void
 
     private var items: [ApplicationUsageItem] { state.topUsageItems }
     private var emptyMessage: String {
-        guard state.connected, state.snapshotIsCurrent else { return "用量暂不可用，等待服务更新。" }
-        if state.applicationUsageItems.contains(where: { $0.bytes != nil }) { return "暂未产生已观测用量。" }
-        return "等待有效用量记录。"
+        guard state.connected, state.snapshotIsCurrent else { return "等待服务更新…" }
+        return "暂无用量记录"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("用量前三").font(.caption.weight(.semibold))
+                Text("用量排行").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Text("接口总量内的已核对来源").font(.caption2).foregroundStyle(.secondary)
+                if state.trafficBreakdownError != nil {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .help("来源核对异常，详情见流量诊断")
+                }
             }
             if items.isEmpty {
-                Text(emptyMessage).font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                Text(emptyMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .center)
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        HStack(spacing: 6) {
-                            Text("\(index + 1)").font(.caption2).monospacedDigit()
-                                .foregroundStyle(.secondary).frame(width: 12)
-                                .accessibilityLabel("第 \(index + 1) 名")
-                            switch item {
-                            case .application(let application, let bytes):
-                                ApplicationRow(application: application, usage: bytes, thresholdUsage: state.knownUsage(application), compact: true) {
-                                    openApplication(application)
-                                }
-                            case .clash(let source, let bytes):
-                                ClashSourceRow(source: source, usage: bytes,
-                                    status: state.categoryMihomoProxy?.status ?? .unavailable, compact: true)
-                            case .unidentified(let source):
-                                UnidentifiedTrafficRow(source: source, compact: true)
+                        switch item {
+                        case .application(let application, let details):
+                            ApplicationRow(
+                                application: application,
+                                details: details,
+                                totalInterfaceBytes: state.totalUsage,
+                                thresholdUsage: state.knownUsage(application),
+                                compact: true
+                            ) {
+                                openApplication(application)
                             }
+                        case .applicationEvidence(let source):
+                            ApplicationEvidenceRow(source: source, totalInterfaceBytes: state.totalUsage, compact: true)
+                        case .clash(let source, let bytes):
+                            ClashSourceRow(
+                                source: source,
+                                usage: bytes,
+                                totalInterfaceBytes: state.totalUsage,
+                                status: state.categoryMihomoProxy?.status ?? .unavailable,
+                                compact: true
+                            )
+                        case .unidentified(let source):
+                            UnidentifiedTrafficRow(source: source, totalInterfaceBytes: state.totalUsage, compact: true)
+                        }
+                        if index < items.count - 1 {
+                            Divider().opacity(0.45)
                         }
                     }
                 }
             }
-            Spacer(minLength: 0)
-            Text(state.trafficBreakdownError == nil ? "未识别余量与原始证据见计量详情" : "来源核对失败 · 详情见计量详情")
-                .font(.caption2).foregroundStyle(
-                    state.trafficBreakdownError == nil ? Color.secondary : Color.orange
-                )
         }
-        .frame(height: 148, alignment: .top)
         .transaction { $0.animation = nil }
     }
 }

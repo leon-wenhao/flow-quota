@@ -30,7 +30,7 @@ struct ApplicationTimelineGroupingTests {
                     row(nil, name: "Browser（Clash）", bytes: 6, clash: "exec:/test/Browser"),
                     row(nil, name: "Browser（Clash）", bytes: 0, clash: "exec:/test/Browser", minute: 5)]
         let result = try ApplicationTimelineGrouping.make(query: query, rows: rows, clashNotice: "session only")
-        #expect(result.buckets.first { $0.appKey == "exec:/usr/libexec/nsurlsessiond" }?.name == "系统共享下载服务（nsurlsessiond）")
+        #expect(result.buckets.first { $0.appKey == "exec:/usr/libexec/nsurlsessiond" }?.name == "nsurlsessiond")
         #expect(Set(result.buckets.map(\.sourceID)).count == 3)
         #expect(result.buckets.filter { $0.clashSourceID != nil }.count == 2)
         #expect(result.clashNotice == "session only")

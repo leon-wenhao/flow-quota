@@ -12,7 +12,7 @@ struct MihomoTimelineTests {
     private func response(_ bytes: Int64) throws -> MihomoAPIResponse {
         let json: [String: Any] = ["uploadTotal": bytes, "downloadTotal": bytes * 2, "connections": [
             ["id": "connection-a", "upload": bytes, "download": bytes * 2,
-             "metadata": ["host": "youtube.com"], "chains": ["DIRECT"]]]]
+             "metadata": ["host": "media.alpha.example"], "chains": ["DIRECT"]]]]
         return try MihomoAPIResponse.decode(JSONSerialization.data(withJSONObject: json))
     }
     private func sample(_ accumulator: inout MihomoProxyAccumulator, bytes: Int64, second: Int,
@@ -27,7 +27,7 @@ struct MihomoTimelineTests {
         #expect(accumulator.sourceIncrements.isEmpty)
         _ = try sample(&accumulator, bytes: 110, second: 60)
         #expect(accumulator.sourceIncrements.first?.uploadedBytes == 10)
-        #expect(accumulator.sourceIncrements.first?.name == "YouTube（Clash）")
+        #expect(accumulator.sourceIncrements.first?.name == "alpha.example（Clash）")
         #expect(accumulator.sourceIntervalStart == 59_000_000_000)
         accumulator.resetBaseline()
         #expect(accumulator.sourceIncrements.isEmpty)

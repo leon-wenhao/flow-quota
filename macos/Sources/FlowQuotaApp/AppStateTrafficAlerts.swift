@@ -4,7 +4,7 @@ import FlowQuotaCore
 extension AppState {
     func saveTrafficAlertPolicy(_ policy: TrafficAlertPolicy, category: TrafficCategory? = nil, acknowledged: @escaping @MainActor () -> Void) {
         let category = category ?? selectedTrafficCategory
-        guard canEdit, let current = snapshot?.usage(for: category)?.trafficAlertPolicy ?? (category == .metered ? snapshot?.trafficAlertPolicy : nil),
+        guard canConfigureNetwork, snapshot?.usage(for: category)?.trafficAlertError == nil, let current = snapshot?.usage(for: category)?.trafficAlertPolicy ?? (category == .metered ? snapshot?.trafficAlertPolicy : nil),
               current.version < Int64.max, policy.version == current.version + 1 else {
             reportError("预警配置版本已变化，请重新打开设置。")
             return
@@ -68,6 +68,7 @@ extension AppState {
               snapshot?.monitoring != .paused, event.day == Self.localDay(),
               event.scheduledAt == nil, (try? event.validate()) != nil,
               snapshot?.pendingTrafficAlerts.contains(event) == true,
+              snapshot?.usage(for: event.category)?.trafficAlertError == nil,
               let policy = snapshot?.usage(for: event.category)?.trafficAlertPolicy
                 ?? (event.category == .metered ? snapshot?.trafficAlertPolicy : nil), (try? policy.validate()) != nil,
               event.policyVersion == policy.version,

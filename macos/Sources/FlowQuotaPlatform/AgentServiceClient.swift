@@ -1,3 +1,4 @@
+import Foundation
 import FlowQuotaCore
 
 /// Service boundary for UI state tests; production always uses the verified XPC client.
@@ -6,6 +7,8 @@ import FlowQuotaCore
     func repairDevelopmentAgent() async throws
     func fetchApplicationTimeline(_ query: ApplicationTimelineQuery) async throws -> ApplicationUsageTimeline
     func fetchTrafficAlertDetails(id: String, day: String, category: TrafficCategory) async throws -> TrafficAlertEvent
+    func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot
+    func cancelLiveConnections(id: UUID) async throws
     func fetchSnapshot() async throws -> AgentSnapshot
     func saveRule(appKey: String, rule: QuotaRule) async throws
     func setHotspotOverride(_ marked: Bool) async throws
@@ -24,6 +27,12 @@ import FlowQuotaCore
 // Existing metered-only clients remain usable, but never silently write an
 // ordinary-network setting into the metered ledger.
 extension AgentServiceClient {
+    public func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot {
+        throw PlatformError.unavailable("当前服务不支持连接明细，请更新本地服务。")
+    }
+
+    public func cancelLiveConnections(id: UUID) async throws {}
+
     public func stopForTermination(onRecovery: @escaping @MainActor () -> Void) async throws {
         try await stopProtection()
     }

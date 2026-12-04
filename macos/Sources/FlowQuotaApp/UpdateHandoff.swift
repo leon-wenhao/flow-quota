@@ -25,9 +25,18 @@ import FlowQuotaPlatform
             }
         } else {
             let registered = try service.isRegisteredForUpdate()
-            let status = registered ? try await service.fetchSnapshot().monitoring : nil
+            var resumeSampling = false
+            if registered {
+                let snapshot = try await service.fetchSnapshot()
+                guard (-5...12).contains(Date().timeIntervalSince(snapshot.generatedAt)),
+                      let confirmed = snapshot.samplingEnabled,
+                      snapshot.monitoring != .paused || !confirmed else {
+                    throw PlatformError.unavailable("采集开关状态未知、过期或冲突，未开始更新交接。请刷新服务状态后重试。")
+                }
+                resumeSampling = confirmed
+            }
             try store.save(UpdateResumeRecord(sourceBuild: build, targetBuild: targetBuild,
-                registered: registered, resumeSampling: registered && status != .paused))
+                registered: registered, resumeSampling: resumeSampling))
         }
         if try service.isRegisteredForUpdate() {
             try await service.stopProtection()

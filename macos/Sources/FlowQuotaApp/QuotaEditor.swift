@@ -28,13 +28,10 @@ struct QuotaEditor: View {
     private var sourceType: String {
         switch source.category {
         case .sharedProxy: "共享代理服务"
-        case .sharedDownload: "共享下载服务"
-        case .wallpaper: "系统组件"
         case .application: "应用"
         case .unconfirmed: "监测来源"
         }
     }
-    private var sharedSource: Bool { source.category == .sharedDownload || source.category == .sharedProxy }
     private var nextRule: QuotaRule? {
         let previous = application.rule?.version ?? 0
         guard previous < Int64.max else { return nil }
@@ -55,26 +52,23 @@ struct QuotaEditor: View {
     private var usageSummary: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                ApplicationSourceMark(name: source.displayName, size: 38)
+                ApplicationSourceMark(name: source.displayName, appKey: application.identity.key, size: 38)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(source.displayName).font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(sourceType).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Divider()
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("今日应用用量")
-                    Spacer()
-                    Text("上传＋下载")
-                }
-                .font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
                 Text(UsageFormatter.bytes(state.knownUsage(application, category: category)))
-                    .font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .accessibilityLabel("今日应用用量用量：\(UsageFormatter.bytes(state.knownUsage(application, category: category)))")
-                if sharedSource {
-                    Label("共享服务 · 原始请求方未确认", systemImage: "info.circle")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                    .accessibilityLabel("今日应用用量：\(UsageFormatter.bytes(state.knownUsage(application, category: category)))")
+                if state.knownUsage(application, category: category) != nil {
+                    HStack(spacing: 14) {
+                        Label(UsageFormatter.bytes(application.usage.uploadedBytes), systemImage: "arrow.up")
+                        Label(UsageFormatter.bytes(application.usage.downloadedBytes), systemImage: "arrow.down")
+                    }
+                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
         }
@@ -120,6 +114,7 @@ struct QuotaEditor: View {
                     state.save(appKey: application.identity.key, rule: rule, category: category, acknowledged: done)
                 }
                 .settingsAction(prominent: true).fixedSize()
+                .keyboardShortcut("s", modifiers: .command)
                 .disabled(nextRule == nil || !state.canEdit)
             }
             if application.rule?.version == Int64.max {

@@ -9,17 +9,20 @@ struct ServiceFeedback: View {
 
     var body: some View {
         let feedback = presentation
+        let isIdle = feedback.entries.isEmpty && !feedback.working
         Button { showsDetails = true } label: {
             HStack(spacing: 6) {
-                ZStack {
-                    if feedback.working {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: feedback.symbol)
+                if !isIdle {
+                    ZStack {
+                        if feedback.working {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: feedback.symbol)
+                        }
                     }
+                    .frame(width: 14, height: 14)
+                    Text(feedback.title).lineLimit(1).truncationMode(.tail)
                 }
-                .frame(width: 14, height: 14)
-                Text(feedback.title).lineLimit(1).truncationMode(.tail)
             }
             .font(.caption)
             .foregroundStyle(feedback.hasError ? Color.red : Color.secondary)

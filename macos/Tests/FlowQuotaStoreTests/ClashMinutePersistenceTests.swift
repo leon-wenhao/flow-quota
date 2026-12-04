@@ -10,8 +10,10 @@ struct ClashMinutePersistenceTests {
     }
     func record(_ store: QuotaStore, _ f: StoreFixture, download: Int64, second: Double = 0) async throws {
         try await store.recordSample(day: f.day, increments: [UsageIncrement(identity: kernel,
-            uploadedBytes: 0, downloadedBytes: download)], applicationObservedAt: f.clock.now().addingTimeInterval(second),
-            observedApplicationKeys: [kernel.key])
+            uploadedBytes: 0, downloadedBytes: download)],
+            interfaceIncrement: InterfaceUsage(day: f.day, uploadedBytes: 0, downloadedBytes: download),
+            applicationObservedAt: f.clock.now().addingTimeInterval(second), observedApplicationKeys: [kernel.key],
+            interfaceObservedAt: f.clock.now().addingTimeInterval(second))
     }
     func query(_ f: StoreFixture) -> ApplicationTimelineQuery {
         ApplicationTimelineQuery(day: f.day, category: .metered, start: f.clock.now(), end: f.clock.now().addingTimeInterval(300))
@@ -42,7 +44,7 @@ struct ClashMinutePersistenceTests {
         try await reopened.close()
     }
 
-    @Test func legacyMissingMinutesAndContradictoryMinutesStayUnknown() async throws {
+    @Test func legacyMissingMinutesAndNormalizedMinutesPreserveParentTotal() async throws {
         let f = try StoreFixture(); defer { f.cleanup() }
         let store = try f.open()
         // Existing daily-only usage has no minute evidence and is not backfilled.
@@ -52,28 +54,26 @@ struct ClashMinutePersistenceTests {
         try await store.recordClashSources([source("YouTube", download: 500)], at: f.clock.now(), category: .metered)
         try await store.recordClashSources([source("YouTube", download: 100)], at: f.clock.now().addingTimeInterval(60), category: .metered)
         let daily = try #require(try await store.dailyClashBreakdown(day: f.day, category: .metered))
-        #expect(daily.sources.first { !$0.identified }?.downloadedBytes == 700)
-        #expect(daily.sources.first { $0.identified }?.downloadedBytes == 100)
-        #expect(daily.notice != nil)
+        #expect(daily.sources.first { !$0.identified }?.downloadedBytes == 300)
+        #expect(daily.sources.first { $0.identified }?.downloadedBytes == 500)
+        #expect(daily.notice == nil)
         let timeline = try await store.sourceTimeline(query(f))
-        #expect(timeline.buckets.first { $0.clashSourceID == ClashUsageBreakdown.unknownID }?.downloadedBytes == 600)
+        #expect(timeline.buckets.first { $0.clashSourceID == ReconciledTrafficBreakdown.unidentifiedID }?.downloadedBytes == 200)
         try await store.close()
     }
 
-    @Test func batchFailureRollsBackAndCapacityCannotDropParentBytes() async throws {
+    @Test func batchFailureRollsBackAndCapacitySkipsOverflowingNewSources() async throws {
         let f = try StoreFixture(); defer { f.cleanup() }
         let store = try f.open()
         try await record(store, f, download: 800)
-        let sources = (0..<128).map { source("site:\($0)", download: 1) }
+        let sources = (0..<512).map { source("site:\($0)", download: 1) }
         try await store.recordClashSources(sources, at: f.clock.now(), category: .metered)
-        do {
-            try await store.recordClashSources([sources[0], source("excess", download: 100)], at: f.clock.now(), category: .metered)
-            Issue.record("Expected capacity error")
-        } catch {}
-        #expect(try await store.clashMinuteRows(day: f.day, category: .metered).count == 128)
+        // Updating an existing source alongside an overflowing new source persists the existing one and skips overflow.
+        try await store.recordClashSources([sources[0], source("excess", download: 100)], at: f.clock.now(), category: .metered)
+        #expect(try await store.clashMinuteRows(day: f.day, category: .metered).count == 512)
         let result = try #require(try await store.dailyClashBreakdown(day: f.day, category: .metered))
-        #expect(result.sources.first { $0.id == "site:0" }?.downloadedBytes == 1)
-        #expect(result.sources.first { !$0.identified }?.downloadedBytes == 672)
+        #expect(result.sources.first { $0.id == "site:0" }?.downloadedBytes == 2)
+        #expect(result.sources.first { !$0.identified }?.downloadedBytes == 287)
         let db = try SQLiteConnection(path: f.path)
         try db.execute("""
             CREATE TRIGGER fail_clash BEFORE INSERT ON clash_source_usage_minutes
@@ -94,20 +94,20 @@ struct ClashMinutePersistenceTests {
         let db = try SQLiteConnection(path: f.path)
         let start = Int64(f.clock.now().timeIntervalSince1970 * 1_000)
         try db.execute("""
-            WITH RECURSIVE cells(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM cells WHERE n < 32767)
+            WITH RECURSIVE cells(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM cells WHERE n < 65535)
             INSERT INTO clash_source_usage_minutes
-            SELECT ?, 'metered', ? + (n / 128) * 60000, 'site:' || (n % 128), 'Site ' || (n % 128), 1, 0, 1, 1 FROM cells
+            SELECT ?, 'metered', ? + (n / 256) * 60000, 'site:' || (n % 256), 'Site ' || (n % 256), 1, 0, 1, 1 FROM cells
             """, [.text(f.day), .integer(start)])
         do {
             let existing = ClashUsageSource(id: "site:0", name: "Site 0", uploadedBytes: 0, downloadedBytes: 10)
             try await store.recordClashSources([existing], at: f.clock.now().addingTimeInterval(256 * 60), category: .metered)
             Issue.record("Expected minute capacity error")
         } catch {}
-        #expect(try db.scalar("SELECT COUNT(*) FROM clash_source_usage_minutes") == 32768)
+        #expect(try db.scalar("SELECT COUNT(*) FROM clash_source_usage_minutes") == 65536)
         let began = ContinuousClock.now
         let rows = try await store.clashMinuteRows(day: f.day, category: .metered, start: start, end: start + 3_600_000)
-        #expect(rows.count == 7_680)
-        print("Clash minute fixture: 32768 persisted cells, 128 sources × 60 minute query: \(began.duration(to: .now))")
+        #expect(rows.count == 15_360)
+        print("Clash minute fixture: 65536 persisted cells, 256 sources × 60 minute query: \(began.duration(to: .now))")
         try db.close(); try await store.close()
     }
 

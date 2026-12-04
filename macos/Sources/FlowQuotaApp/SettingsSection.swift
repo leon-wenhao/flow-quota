@@ -5,13 +5,13 @@ import SwiftUI
 /// Pages with dense visualizations can reduce card padding without changing other settings sections.
 struct SettingsSection<Content: View>: View {
     let title: String
-    var cardPadding: CGFloat = 16
+    var cardPadding: CGFloat = 14
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 2)
             content

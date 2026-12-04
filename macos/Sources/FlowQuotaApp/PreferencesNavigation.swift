@@ -11,7 +11,7 @@ final class PreferencesNavigation {
             switch self {
             case .applications: "应用用量"
             case .charts: "用量图表"
-            case .details: "计量详情"
+            case .details: "流量诊断"
             case .reminders: "预警设置"
             case .history: "预警记录"
             case .general: "通用设置"
@@ -35,9 +35,11 @@ final class PreferencesNavigation {
 
     var page: Page = .applications
     var application: ApplicationSnapshot?
+    var showsLiveConnections = false
 
     func select(_ page: Page) {
         self.page = page
         application = nil
+        showsLiveConnections = false
     }
 }

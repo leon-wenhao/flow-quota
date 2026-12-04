@@ -9,6 +9,7 @@ import SwiftUI
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "正在退出 Flow Quota"
         window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.contentViewController = NSHostingController(rootView: QuitProgressView(state: state).appAppearance())
         window.center()
         super.init(window: window)

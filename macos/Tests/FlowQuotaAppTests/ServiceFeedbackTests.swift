@@ -15,7 +15,7 @@ import UserNotifications
     state.clearMessages()
     let cleared = ServiceFeedbackPresentation(state: state)
     #expect(cleared.entries.isEmpty)
-    #expect(cleared.title == "仅保存在本机")
+    #expect(cleared.title == "状态与操作反馈")
 }
 
 @MainActor @Test func allServiceOperationsUseTheSameCompactFeedback() async {

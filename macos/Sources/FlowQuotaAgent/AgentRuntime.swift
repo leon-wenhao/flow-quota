@@ -30,6 +30,8 @@ actor AgentRuntime {
     var alertAttributionMessage = ""
     var trafficAlertWrites = TrafficAlertWriteBuffer()
     var trafficAlertEpoch: UInt64 = 0
+    var interfaceAlertIssues: [String] = []
+    var applicationAlertIssues: [String] = []
     var interfaceAlertMessage = "接口短时窗口待建立。"
     var applicationAlertMessage = "应用短时窗口待建立。"
     let interfaceReader: any InterfaceCounterReading
@@ -42,25 +44,48 @@ actor AgentRuntime {
     var mihomoTask: Task<Void, Never>?
     var mihomoAccumulator = MihomoProxyAccumulator()
     var mihomoProxy = MihomoProxySnapshot(status: .paused, message: "Mihomo API 观测尚未启动。")
+    let readLiveNettop: @Sendable () async throws -> LiveConnectionBatch
+    let readLiveClash: @Sendable () async throws -> LiveConnectionBatch
+    var liveConnectionID: UUID?
+    var liveConnectionTask: Task<[LiveConnectionBatch], Never>?
+    var lastLiveConnectionRead: UInt64?
+    var cancelledLiveConnectionIDs: [UUID: UInt64] = [:]
+    var timelineTransfer: TimelineTransfer?
     var reconciledTrafficCache: [TrafficCategory: ReconciledTrafficBreakdown] = [:]
-    var reconciledTrafficErrors: [TrafficCategory: String] = [:]
 
     init(store: QuotaStore,
          interfaceReader: any InterfaceCounterReading = SystemInterfaceTrafficCounter(),
          networkObservation: (@Sendable () -> NetworkObservation)? = nil,
          samplingTime: @escaping @Sendable () -> UInt64 = { SamplingClock.nowNanoseconds },
-         mihomoController: MihomoControllerClient = MihomoControllerClient()) {
+         mihomoController: MihomoControllerClient = MihomoControllerClient(),
+         readLiveNettop: @escaping @Sendable () async throws -> LiveConnectionBatch = { try await NettopConnectionReader.snapshot() },
+         readLiveClash: (@Sendable () async throws -> LiveConnectionBatch)? = nil) {
         self.store = store
         self.interfaceReader = interfaceReader
         self.samplingTime = samplingTime
         self.mihomoController = mihomoController
+        self.readLiveNettop = readLiveNettop
+        self.readLiveClash = readLiveClash ?? {
+            let task = Task.detached(priority: .utility) { try mihomoController.readConnections().liveConnectionBatch() }
+            return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+        }
         let network = NetworkObserver()
         self.network = network
         observeNetwork = networkObservation ?? { network.snapshot() }
     }
 
     func handle(_ request: AgentRequest) async throws -> AgentReply {
+        expireTimelineTransfer()
         switch request {
+        case .beginApplicationTimeline(let query):
+            return try await beginTimelineTransfer(query)
+        case .applicationTimelineChunk(let id, let offset):
+            return try timelineChunk(id: id, offset: offset)
+        case .liveConnections(let id, let category):
+            return .liveConnections(try await liveConnections(id: id, category: category))
+        case .cancelLiveConnections(let id):
+            cancelLiveConnections(id: id)
+            return .acknowledged
         case .applicationTimeline(let query):
             try await pruneIfNeeded(day: try LocalDay.key(for: Date(), in: .current))
             let timeline = try await store.sourceTimeline(query)
@@ -76,12 +101,12 @@ actor AgentRuntime {
             guard day == (try LocalDay.key(for: Date(), in: .current)), (0...256).contains(offset) else {
                 throw TrafficAlertError.invalidEvent
             }
-            return .trafficAlertHistory(try await store.trafficAlertEvents(day: day, limit: 32, offset: offset).map { $0.summaryOnly() })
+            return .trafficAlertHistory(try await store.trafficAlertSummaries(day: day, limit: 32, offset: offset))
         case .categoryTrafficAlertHistory(let category, let day, let offset):
             guard day == (try LocalDay.key(for: Date(), in: .current)), (0...256).contains(offset) else {
                 throw TrafficAlertError.invalidEvent
             }
-            return .trafficAlertHistory(try await store.trafficAlertEvents(day: day, limit: 32, offset: offset, category: category).map { $0.summaryOnly() })
+            return .trafficAlertHistory(try await store.trafficAlertSummaries(day: day, limit: 32, offset: offset, category: category))
         case .saveCategoryTrafficAlertPolicy(let category, let policy):
             try await store.saveTrafficAlertPolicy(policy, category: category)
             try trafficAlertPolicyChanged(policy, category: category)
@@ -138,21 +163,18 @@ actor AgentRuntime {
 
     func reconciledTraffic(for day: String, category: TrafficCategory) async -> (ReconciledTrafficBreakdown?, String?) {
         if let cached = reconciledTrafficCache[category] { return (cached, nil) }
-        if let error = reconciledTrafficErrors[category] { return (nil, error) }
         do {
             let breakdown = try await store.dailyReconciledTrafficBreakdown(day: day, category: category)
             if let breakdown { reconciledTrafficCache[category] = breakdown }
             return (breakdown, nil)
         } catch {
             let message = error.localizedDescription
-            reconciledTrafficErrors[category] = message
             return (nil, message)
         }
     }
 
     func invalidateReconciledTraffic(_ category: TrafficCategory) {
         reconciledTrafficCache.removeValue(forKey: category)
-        reconciledTrafficErrors.removeValue(forKey: category)
     }
 
 }

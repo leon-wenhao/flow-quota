@@ -4,6 +4,7 @@ import FlowQuotaCore
 /// Service-owned ledger for observed usage, reminder receipts, and legacy budgets.
 /// One actor owns the connection; callers submit batches, never write per packet.
 public actor QuotaStore {
+    var trafficAlertSummaryCache: [String: TrafficAlertEvent] = [:]
     let database: SQLiteConnection
     let clock: @Sendable () -> Date
     private let calendarOverride: Calendar?
@@ -141,6 +142,7 @@ public actor QuotaStore {
                 try database.execute("DELETE FROM \(table) WHERE day <> ?", [.text(today)])
             }
         }
+        trafficAlertSummaryCache.removeAll()
         // secure_delete clears freed cells; truncating WAL removes pre-purge frames.
         // Readers may delay checkpointing, so do not mark maintenance complete on busy.
         guard try database.scalar("PRAGMA wal_checkpoint(TRUNCATE)") == 0 else {

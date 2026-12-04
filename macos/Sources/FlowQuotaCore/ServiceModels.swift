@@ -43,9 +43,12 @@ public struct AgentSnapshot: Codable, Sendable {
     public let trafficAlertPolicy: TrafficAlertPolicy?
     public let trafficAlertEvents: [TrafficAlertEvent]
     public let pendingTrafficAlerts: [TrafficAlertEvent]
+    public let trafficAlertDiagnostics: [ServiceDiagnostic]?
     public let trafficAlertMessage: String
     public let trafficCategories: [TrafficCategorySnapshot]?
     public let mihomoProxy: MihomoProxySnapshot?
+    /// Used only to invalidate ephemeral connection evidence after a path update.
+    public let networkGeneration: UInt64?
 
     public init(generatedAt: Date, network: NetworkState, readiness: ProtectionReadiness,
                 applications: [ApplicationSnapshot], message: String,
@@ -57,7 +60,8 @@ public struct AgentSnapshot: Codable, Sendable {
                 trafficAlertEvents: [TrafficAlertEvent] = [], pendingTrafficAlerts: [TrafficAlertEvent] = [],
                 trafficAlertMessage: String = "短时预警尚未开始。",
                 trafficCategories: [TrafficCategorySnapshot]? = nil,
-                mihomoProxy: MihomoProxySnapshot? = nil) {
+                mihomoProxy: MihomoProxySnapshot? = nil, networkGeneration: UInt64? = nil, trafficAlertDiagnostics: [ServiceDiagnostic]? = nil) {
+        self.trafficAlertDiagnostics = trafficAlertDiagnostics
         self.generatedAt = generatedAt
         self.network = network
         self.readiness = readiness
@@ -77,5 +81,6 @@ public struct AgentSnapshot: Codable, Sendable {
         self.trafficAlertMessage = trafficAlertMessage
         self.trafficCategories = trafficCategories
         self.mihomoProxy = mihomoProxy
+        self.networkGeneration = networkGeneration
     }
 }

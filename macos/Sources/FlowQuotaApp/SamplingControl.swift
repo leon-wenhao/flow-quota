@@ -16,10 +16,10 @@ struct SamplingControl: View {
                 .disabled(!state.canChangeSampling)
                 .help("开启或暂停接口与应用采集；仅累计已观测流量，暂停不清空今日用量。")
             } else {
-                Button("连接服务") { state.enableAgent() }
+                Button("启动监控") { state.enableAgent() }
                     .settingsAction()
                     .disabled(state.busy || state.quitRequested)
-                    .help("采集状态未知；连接服务并请求启用采集，以返回状态为准。")
+                    .help("采集状态未知；启动监控服务并以返回状态为准。")
             }
         }
     }

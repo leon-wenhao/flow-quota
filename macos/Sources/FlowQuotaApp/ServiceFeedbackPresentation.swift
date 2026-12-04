@@ -10,8 +10,8 @@ import Foundation
     let entries: [Entry]
     let working: Bool
     var hasError: Bool { entries.contains(where: \.isError) }
-    var title: String { entries.first?.title ?? "仅保存在本机" }
-    var detail: String { entries.isEmpty ? "用量与配置仅保存在本机。" : entries.map(\.detail).joined(separator: "\n\n") }
+    var title: String { entries.first?.title ?? "状态与操作反馈" }
+    var detail: String { entries.isEmpty ? "暂无待处理的操作反馈。" : entries.map(\.detail).joined(separator: "\n\n") }
     var symbol: String {
         if hasError { return "exclamationmark.triangle" }
         return entries.isEmpty ? "internaldrive" : "info.circle"

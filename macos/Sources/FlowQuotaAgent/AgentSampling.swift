@@ -43,6 +43,8 @@ extension AgentRuntime {
         let stoppedGeneration = samplingGeneration
         samplingTask?.cancel()
         interfaceTask?.cancel()
+        liveConnectionTask?.cancel()
+        let stoppedConnectionTask = liveConnectionTask
         mihomoTask?.cancel()
         let stoppedMihomoTask = mihomoTask
         pauseMihomoSampling()
@@ -56,6 +58,7 @@ extension AgentRuntime {
         monitoring = .paused
         monitoringMessage = "已停止采集；停止期间流量未知，网络连接不受影响。"
         await task?.value
+        _ = await stoppedConnectionTask?.value
         await source?.stopAndWait()
         await stoppedInterfaceTask?.value
         await stoppedMihomoTask?.value
@@ -131,6 +134,7 @@ extension AgentRuntime {
         applicationAlertWindow.reset()
         alertAttributionWindow.reset()
         applicationAlertMessage = "应用采样失败；应用短时窗口已清空，接口预警独立运行。"
+        applicationAlertIssues = [applicationAlertMessage]
         monitoring = .failed
         monitoringMessage = "采集失败：\(error.localizedDescription) 请重新启用采集；中断期间用量未知。"
     }

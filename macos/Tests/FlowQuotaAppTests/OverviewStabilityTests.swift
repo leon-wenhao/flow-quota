@@ -36,9 +36,9 @@ private func listedApp(_ key: String, bytes: Int64) throws -> ApplicationSnapsho
                                  interfaceUsage: try interfaceUsage(), interfaceSampledAt: Date())
     let state = AppState(client: client, scheduler: FakeReminderScheduler())
     await state.refresh()
-    #expect(state.networkName == "高成本网络")
-    #expect(state.interfaceSummary.contains("保留"))
-    #expect(MonitoringPresentation(state: state).title == "应用采集已暂停")
+    #expect(state.networkName == "手机热点")
+    #expect(state.interfaceUsageReason.contains("保留"))
+    #expect(MonitoringPresentation(state: state).title == "监控已暂停")
     #expect(!MonitoringPresentation(state: state).collecting)
 }
 
@@ -48,11 +48,11 @@ private func listedApp(_ key: String, bytes: Int64) throws -> ApplicationSnapsho
     let state = AppState(client: client, scheduler: FakeReminderScheduler())
     await state.refresh()
     #expect(state.totalUsage == 200)
-    #expect(state.interfaceSummary.contains("上传＋下载"))
+    #expect(state.interfaceSummary == "正在实时统计")
     #expect(MonitoringPresentation(state: state).failed)
     client.fetchFails = true
     await state.refresh()
-    #expect(state.interfaceSummary.contains("未知"))
+    #expect(state.interfaceSummary == "后台服务未连接")
     #expect(state.totalUsage == nil)
 }
 

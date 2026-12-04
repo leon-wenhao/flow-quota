@@ -3,6 +3,7 @@ import SwiftUI
 struct PreferencesWindowView: View {
     let state: AppState
     let navigation: PreferencesNavigation
+    @State private var connectionsModel = LiveConnectionsModel()
     @AppStorage("hasReadLocalSetup") private var hasReadLocalSetup = false
 
     var body: some View {
@@ -13,13 +14,26 @@ struct PreferencesWindowView: View {
                 toolbar
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Divider()
-                ServiceFeedback(state: state).padding(.horizontal, 20).padding(.vertical, 8)
+                    .transaction { $0.animation = nil }
+                let feedback = ServiceFeedbackPresentation(state: state)
+                if !feedback.entries.isEmpty || feedback.working {
+                    Divider()
+                    ServiceFeedback(state: state).padding(.horizontal, 20).padding(.vertical, 8)
+                }
             }
         }
         .frame(minWidth: 820, minHeight: 620)
         .background(Color(nsColor: .windowBackgroundColor))
         .appAppearance()
+        .environment(\.openLiveConnections, { navigation.showsLiveConnections = true })
+        .sheet(isPresented: Binding(get: { navigation.showsLiveConnections },
+                                    set: { navigation.showsLiveConnections = $0 }),
+               onDismiss: { connectionsModel.clear(state: state) }) {
+            LiveConnectionsView(state: state, model: connectionsModel)
+        }
+        .onChange(of: navigation.showsLiveConnections) { _, shown in
+            if !shown { connectionsModel.clear(state: state) }
+        }
         .disclosureGroupStyle(FullRowDisclosureStyle())
         .onChange(of: state.selectedTrafficCategory) { _, _ in navigation.application = nil }
     }
@@ -35,12 +49,12 @@ struct PreferencesWindowView: View {
             Spacer(minLength: 0)
             Button { state.refreshOnce() } label: {
                 ZStack {
-                    if state.refreshing { ProgressView().controlSize(.small) }
+                    if state.manualRefreshing { ProgressView().controlSize(.small) }
                     else { Image(systemName: "arrow.clockwise") }
                 }
                 .frame(width: 20, height: 20)
             }
-            .buttonStyle(FlowQuotaIconButtonStyle()).disabled(state.busy || state.refreshing)
+            .buttonStyle(FlowQuotaIconButtonStyle()).disabled(state.busy || state.manualRefreshing)
             .accessibilityLabel("刷新服务状态").help("刷新服务状态")
         }
         .padding(.horizontal, 22).frame(height: 58)
@@ -53,10 +67,10 @@ struct PreferencesWindowView: View {
         } else {
             GeometryReader { viewport in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
                         pageContent
                     }
-                    .frame(maxWidth: navigation.page == .charts ? 1040 : 720, alignment: .leading)
+                    .frame(maxWidth: 1040, alignment: .leading)
                     .padding(20).frame(maxWidth: .infinity, alignment: .top)
                 }
                 .environment(\.chartTooltipViewport, viewport.frame(in: .global))
@@ -81,7 +95,11 @@ struct PreferencesWindowView: View {
                 navigation.select(.applications)
                 navigation.application = app
             }
-            if let proxy = state.categoryMihomoProxy { MihomoProxyCard(proxy: proxy) }
+            DisclosureGroup("采集状态与网络说明") {
+                MonitoringBanner(state: state)
+                Text(state.networkDetail).font(.caption).foregroundStyle(.secondary)
+                if let proxy = state.categoryMihomoProxy { MihomoProxyCard(proxy: proxy) }
+            }
         case .reminders: ReminderSettingsView(state: state).id(state.selectedTrafficCategory)
         case .history: TrafficAlertHistoryView(state: state).id(state.selectedTrafficCategory)
         case .general: SettingsView(state: state)

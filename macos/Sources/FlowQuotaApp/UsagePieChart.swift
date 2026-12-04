@@ -2,16 +2,15 @@ import Charts
 import SwiftUI
 
 enum UsageChartPalette {
-    // Ten distinct swatches, shared by every chart; gray is reserved for remaining.
-    static let colors: [Color] = [
-        Color(red: 0.22, green: 0.48, blue: 0.90), Color(red: 0.08, green: 0.65, blue: 0.63),
-        Color(red: 0.96, green: 0.59, blue: 0.20), Color(red: 0.60, green: 0.42, blue: 0.82),
-        Color(red: 0.88, green: 0.35, blue: 0.55), Color(red: 0.45, green: 0.67, blue: 0.22),
-        Color(red: 0.20, green: 0.67, blue: 0.85), Color(red: 0.72, green: 0.51, blue: 0.32),
-        Color(red: 0.85, green: 0.43, blue: 0.25), Color(red: 0.53, green: 0.56, blue: 0.80)
-    ]
-    static func color(_ id: String, sources: [String]) -> Color {
-        id == "remaining" ? .gray : colors[(sources.firstIndex(of: id) ?? 0) % colors.count]
+    static let upload = Color(red: 0.08, green: 0.65, blue: 0.63)
+    static let download = Color(red: 0.22, green: 0.48, blue: 0.90)
+
+    static func color(_ id: String) -> Color {
+        if ["remaining", "clash:interface-unidentified", "clash:unidentified"].contains(id) { return .gray }
+        // Stable across ranking changes and launches; Swift Hasher is randomized.
+        // Derive a hue instead of recycling a ten-item palette for large lists.
+        let hash = id.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        return Color(hue: Double(hash % 3600) / 3600, saturation: 0.64, brightness: 0.78)
     }
 }
 
@@ -36,7 +35,6 @@ enum PieHoverSelection {
 struct UsagePieChart: View {
     let data: UsagePieData
     let title: String
-    var sourceIDs: [String] = []
     var chartHeight: CGFloat = 174
     @Environment(\.chartTooltipViewport) private var tooltipViewport
     @State private var hoverPoint: CGPoint?
@@ -51,7 +49,7 @@ struct UsagePieChart: View {
                 Chart(data.slices) { item in
                     // Gaps can erase tiny slices; keep exact proportions and contiguous colors.
                     SectorMark(angle: .value("字节", Double(item.bytes)), innerRadius: .ratio(0.6), angularInset: 0)
-                        .foregroundStyle(UsageChartPalette.color(item.id, sources: sourceIDs.isEmpty ? data.slices.map(\.id) : sourceIDs))
+                        .foregroundStyle(UsageChartPalette.color(item.id))
                         .accessibilityLabel(item.label)
                         .accessibilityValue(description(item))
                 }

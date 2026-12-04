@@ -1,46 +1,92 @@
 import FlowQuotaCore
 import SwiftUI
 
-/// Raw observations and reconciliation belong here, outside the daily source list.
+/// Compact diagnostics surface: live connections trigger, directional diff chips,
+/// collapsible minute counts, and raw process list.
 struct TrafficMeasurementDetailsView: View {
     let state: AppState
     let edit: (ApplicationSnapshot) -> Void
+    @Environment(\.openLiveConnections) private var openConnections
 
     var body: some View {
-        SettingsSection(title: "计量原始记录") {
-            if let error = state.trafficBreakdownError {
-                Text("来源核对失败：\(error)").font(.caption).foregroundStyle(.orange)
-            } else if let notice = state.trafficBreakdownNotice {
-                Text(notice).font(.caption).foregroundStyle(.secondary)
-            }
-            ForEach(UsageDirection.allCases) { direction in
-                Text(direction.rawValue + "计数核对").font(.subheadline)
-                TrafficMeasurementStatus(total: state.totalUsage.flatMap { _ in state.categoryInterfaceUsage }.map {
-                    direction.bytes(upload: $0.uploadedBytes, download: $0.downloadedBytes)
-                }, processes: state.usageAvailable ? UsageFormatter.total(state.applications.map {
-                    direction.bytes(upload: $0.usage.uploadedBytes, download: $0.usage.downloadedBytes)
-                }) : nil)
-            }
-            Text("原始进程观测（可能与接口父项重叠；用于核对，不作为接口来源直接相加）")
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(state.applications) { app in
-                ApplicationRow(application: app, usage: state.knownUsage(app)) { edit(app) }
-            }
-            if let notice = state.categorySnapshot?.clashBreakdown?.notice {
-                Text(notice).font(.caption).foregroundStyle(.secondary)
-            }
-            if let failure = state.clashSourceFailure { Text(failure).font(.caption).foregroundStyle(.orange) }
-            if let observations = state.categorySnapshot?.clashSourceObservations, !observations.isEmpty {
-                DisclosureGroup("Clash API 当天原始来源计数") {
-                    ForEach(observations) { source in
-                        HStack {
-                            Text(source.name)
-                            Spacer()
-                            Text(UsageFormatter.bytes(source.uploadedBytes + source.downloadedBytes)).monospacedDigit()
-                        }.font(.caption)
+        SettingsSection(title: "进程原始流量") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Button("查看实时联网进程", systemImage: "point.3.connected.trianglepath.dotted") {
+                        openConnections?()
                     }
-                    Text("原始 API 观测可能与内核时段计数不一致；日常列表仅使用可核对部分，余量完整保留为其他未识别。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    .settingsAction()
+                    .disabled(openConnections == nil)
+
+                    Spacer()
+
+                    ForEach(UsageDirection.allCases) { direction in
+                        TrafficMeasurementStatus(
+                            title: direction.rawValue,
+                            total: state.totalUsage.flatMap { _ in state.categoryInterfaceUsage }.map {
+                                direction.bytes(upload: $0.uploadedBytes, download: $0.downloadedBytes)
+                            },
+                            processes: state.usageAvailable ? UsageFormatter.total(state.applications.map {
+                                direction.bytes(upload: $0.usage.uploadedBytes, download: $0.usage.downloadedBytes)
+                            }) : nil
+                        )
+                    }
+                }
+
+                if let error = state.trafficBreakdownError {
+                    Text("核对异常：\(error)").font(.caption).foregroundStyle(.orange)
+                }
+                if let failure = state.clashSourceFailure {
+                    Text(failure).font(.caption).foregroundStyle(.orange)
+                }
+
+                LazyVStack(spacing: 0) {
+                    ForEach(state.applications) { app in
+                        let details = ApplicationUsageDetails(
+                            totalBytes: state.knownUsage(app),
+                            uploadedBytes: app.usage.uploadedBytes,
+                            downloadedBytes: app.usage.downloadedBytes,
+                            directBytes: app.usage.totalBytes,
+                            clashBytes: 0
+                        )
+                        ApplicationRow(application: app, details: details, totalInterfaceBytes: state.totalUsage) { edit(app) }
+                        if app.id != state.applications.last?.id {
+                            Divider().opacity(0.6)
+                        }
+                    }
+                }
+
+                if let reasons = state.categorySnapshot?.reconciledTraffic?.diagnostics {
+                    DisclosureGroup("分钟核对明细") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            LabeledContent("含系统/短连接余量", value: "\(reasons.remainderMinutes) 分钟")
+                            LabeledContent("冲突回退", value: "\(reasons.conflictedMinutes) 分钟")
+                            LabeledContent("仅进程记录", value: "\(reasons.sourceOnlyMinutes) 分钟")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 6)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                if let observations = state.categorySnapshot?.clashSourceObservations, !observations.isEmpty {
+                    DisclosureGroup("Clash 原始来源计数 (\(observations.count))") {
+                        LazyVStack(spacing: 4) {
+                            ForEach(observations) { source in
+                                HStack {
+                                    Text(source.name).lineLimit(1)
+                                    Spacer()
+                                    Text(UsageFormatter.bytes(source.uploadedBytes + source.downloadedBytes)).monospacedDigit()
+                                }
+                                .font(.caption)
+                            }
+                        }
+                        .padding(.top, 6)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
             }
         }

@@ -10,8 +10,8 @@ struct UsageChartsView: View {
             UsageSourceBarChart(data: data)
             Divider()
             HStack(alignment: .top, spacing: 20) {
-                UsagePieChart(data: data.pie(.upload), title: "上传", sourceIDs: data.sources.map(\.id), chartHeight: chartHeight)
-                UsagePieChart(data: data.pie(.download), title: "下载", sourceIDs: data.sources.map(\.id), chartHeight: chartHeight)
+                UsagePieChart(data: data.pie(.upload), title: "上传", chartHeight: chartHeight)
+                UsagePieChart(data: data.pie(.download), title: "下载", chartHeight: chartHeight)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

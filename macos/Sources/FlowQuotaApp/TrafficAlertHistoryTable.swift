@@ -16,12 +16,13 @@ typealias TrafficAlertDetailsLoader = @MainActor (TrafficAlertEvent) async throw
 struct TrafficAlertHistoryTable: View {
     let events: [TrafficAlertEvent]
     var loadDetails: TrafficAlertDetailsLoader? = nil
+    var unavailableReason: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             TrafficAlertTableHeader()
-            if events.isEmpty {
-                TrafficAlertEmptyRow()
+            if events.isEmpty || unavailableReason != nil {
+                TrafficAlertEmptyRow(reason: unavailableReason)
             } else {
                 ForEach(events) { event in
                     TrafficAlertTableRow(event: event, loadDetails: loadDetails)
@@ -29,10 +30,10 @@ struct TrafficAlertHistoryTable: View {
                 }
             }
         }
-        .background(FlowQuotaTheme.cardFill.opacity(0.42))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(FlowQuotaTheme.cardFill)
+        .clipShape(RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
                 .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
         }
         .accessibilityElement(children: .contain)
@@ -52,21 +53,23 @@ private struct TrafficAlertTableHeader: View {
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .padding(.horizontal, TrafficAlertTableLayout.padding)
-        .padding(.vertical, 12)
-        .background(FlowQuotaTheme.inputFill.opacity(0.55))
+        .padding(.vertical, 10)
+        .background(Color.primary.opacity(0.03))
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
 private struct TrafficAlertEmptyRow: View {
+    var reason: String? = nil
     var body: some View {
         VStack(spacing: 7) {
-            Image(systemName: "checkmark.circle")
+            Image(systemName: reason == nil ? "checkmark.circle" : "exclamationmark.triangle")
                 .font(.title3)
                 .foregroundStyle(.secondary)
-            Text("今天暂无预警记录")
+            Text(reason == nil ? "今天暂无预警记录" : "预警记录暂不可确认")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
-            Text("达到配置的提醒阈值后，记录会显示在这里。")
+            Text(reason ?? "达到配置的提醒阈值后，记录会显示在这里。")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -136,7 +139,7 @@ private struct TrafficAlertTableRow: View {
                           : "系统已接受通知请求，不代表已显示横幅或用户已阅读。")
                 }
                 .padding(.horizontal, TrafficAlertTableLayout.padding)
-                .padding(.vertical, 16)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -162,21 +165,23 @@ private struct TrafficAlertDetails: View {
         VStack(alignment: .leading, spacing: 6) {
             TrafficAlertApplicationsView(event: event, loadDetails: loadDetails)
             Divider().padding(.vertical, 6)
-            Text("预警类型：\(event.kind.title)")
-            Text("网络类别：\(event.category.title)")
-            Text(event.kind == .applicationBurst ? source.detail
-                : "物理接口独立计量；包含局域网和协议开销，不能据此认定为壁纸下载或运营商扣费。")
-            if !event.sourceKey.isEmpty {
-                Text("来源名称：\(event.sourceName)")
-                Text("来源标识：\(event.sourceKey)")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("预警类型：\(event.kind.title)")
+                Text("网络类别：\(event.category.title)")
+                Text(event.kind == .applicationBurst ? source.detail
+                    : "物理接口独立计量，包含局域网和协议开销，不直接等同运营商扣费。")
+                if !event.sourceKey.isEmpty {
+                    Text("来源名称：\(event.sourceName)")
+                    Text("来源标识：\(event.sourceKey)")
+                }
+                if event.kind != .dailyInterface {
+                    Text("连续观测：\(event.observedSeconds) 秒；窗口上限：\(event.windowSeconds / 60) 分钟")
+                }
+                Text("预警配置版本：\(event.policyVersion)")
             }
-            if event.kind != .dailyInterface {
-                Text("连续观测：\(event.observedSeconds) 秒；窗口上限：\(event.windowSeconds / 60) 分钟")
-            }
-            Text("预警配置版本：\(event.policyVersion)")
+            .textSelection(.enabled)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
-        .textSelection(.enabled)
     }
 }

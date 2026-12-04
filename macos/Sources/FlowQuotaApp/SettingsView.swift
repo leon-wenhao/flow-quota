@@ -10,10 +10,11 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("通用设置").flowQuotaPageTitle()
             MonitoringBanner(state: state)
             SettingsSection(title: "通用") {
+                VStack(alignment: .leading, spacing: 12) {
                 AppearanceSettingsView()
+                Divider()
                 HStack {
                     Text("菜单栏显示用量").frame(maxWidth: .infinity, alignment: .leading)
                     Toggle("菜单栏显示用量", isOn: $showMenuBarUsage)
@@ -21,8 +22,11 @@ struct SettingsView: View {
                 }
                 .padding(.vertical, 3)
                     .help("菜单栏以 626M、1.2G 等紧凑形式显示今日接口总量；关闭后仅显示图标。悬停可查看完整信息。")
+                Divider()
                 usageRefreshSetting
+                Divider()
                 loginItem
+                }
             }
             networkClassification
             UpdateSettingsView(state: state)
@@ -74,15 +78,15 @@ struct SettingsView: View {
     }
 
     private var networkClassification: some View {
-        DisclosureGroup("网络分类修正") {
+        DisclosureGroup("当前网络标记") {
             VStack(alignment: .leading, spacing: 8) {
                 Label(state.networkName, systemImage: "network")
                     .font(.caption).foregroundStyle(.secondary)
                     .help(state.networkDetail)
                 if state.showsHotspotControl {
                     HStack(spacing: 12) {
-                        Text("手动热点").frame(maxWidth: .infinity, alignment: .leading)
-                        Toggle("手动热点", isOn: Binding(
+                        Text("手动标记为热点").frame(maxWidth: .infinity, alignment: .leading)
+                        Toggle("手动标记为热点", isOn: Binding(
                             get: { state.hotspotMarked },
                             set: { state.setHotspotOverride($0) }
                         ))
@@ -109,7 +113,7 @@ struct SettingsView: View {
                     loginStatus = SMAppService.mainApp.status
                 }
                 .settingsAction()
-                .disabled(state.busy || state.refreshing)
+                .disabled(state.busy || state.manualRefreshing)
                 Button("系统登录项设置", systemImage: "arrow.up.forward.app") {
                     SMAppService.openSystemSettingsLoginItems()
                 }

@@ -67,28 +67,39 @@ public struct MihomoProxyAccumulator: Sendable {
         var bucket = category.flatMap { buckets[$0] } ?? Bucket()
         // Closed connections retain their observed use but no longer appear active.
         bucket.sources = bucket.sources.mapValues { copying($0, count: 0) }
+        let frameUploadDelta = continuous ? (previousTotals.map { response.uploadTotal - $0.upload } ?? 0) : 0
+        let frameDownloadDelta = continuous ? (previousTotals.map { response.downloadTotal - $0.download } ?? 0) : 0
         if continuous, category != nil, let previousTotals {
             bucket.upload = try adding(bucket.upload, response.uploadTotal - previousTotals.upload)
             bucket.download = try adding(bucket.download, response.downloadTotal - previousTotals.download)
         }
         var nextConnections: [String: Previous] = [:]
         var minuteDeltas: [String: (source: MihomoProxySource, upload: Int64, download: Int64)] = [:]
+        var nonAppSourceCount = bucket.sources.values.reduce(0) { $0 + ($1.appIdentity == nil ? 1 : 0) }
         for connection in response.connections {
             let source = resolver.source(for: connection)
             nextConnections[connection.id] = Previous(upload: connection.upload,
                 download: connection.download, sourceID: source.id)
             guard category != nil else { continue }
-            // A changed process/domain or rollback has no trustworthy interval owner.
+            // Count both ongoing connections and newly opened short connections bounded by the frame delta.
             let old = previousConnections[connection.id]
-            let valid = continuous && old?.sourceID == source.id
+            let validExisting = continuous && old?.sourceID == source.id
                 && (old?.upload ?? Int64.max) <= connection.upload
                 && (old?.download ?? Int64.max) <= connection.download
-            let upload = valid ? connection.upload - (old?.upload ?? 0) : 0
-            let download = valid ? connection.download - (old?.download ?? 0) : 0
-            // Bound memory without assigning overflow traffic to an invented owner.
-            guard bucket.sources[source.id] != nil || bucket.sources.count < 128 else {
-                bucket.limited = true
-                continue
+            let validNew = continuous && old == nil
+                && connection.upload <= frameUploadDelta
+                && connection.download <= frameDownloadDelta
+            let valid = validExisting || validNew
+            let upload = validExisting ? connection.upload - (old?.upload ?? 0) : (validNew ? connection.upload : 0)
+            let download = validExisting ? connection.download - (old?.download ?? 0) : (validNew ? connection.download : 0)
+            // Bound memory while reserving at least 128 slots for confirmed app identities.
+            if bucket.sources[source.id] == nil {
+                let isApp = source.appIdentity != nil
+                if bucket.sources.count >= 512 || (!isApp && nonAppSourceCount >= 384) {
+                    bucket.limited = true
+                    continue
+                }
+                if !isApp { nonAppSourceCount += 1 }
             }
             if valid {
                 let previousDelta = minuteDeltas[source.id]
@@ -102,10 +113,10 @@ public struct MihomoProxyAccumulator: Sendable {
         }
         sourceIncrements = try ClashUsageBreakdown.aggregate(minuteDeltas.values.map { delta in
             let source = delta.source
-            // A recognized site is one display source across caller processes.
-            return ClashUsageSource(id: source.siteName.map { "site:" + $0 } ?? source.id,
+            // One owner per connection: app path, target, or unknown. No double count.
+            return ClashUsageSource(id: source.id,
                 name: source.displayName, uploadedBytes: delta.upload, downloadedBytes: delta.download,
-                identified: source.siteName != nil || source.appIdentity != nil)
+                identified: source.target != nil || source.appIdentity != nil)
         })
         previousTotals = (response.uploadTotal, response.downloadTotal)
         previousConnections = nextConnections
@@ -128,19 +139,19 @@ public struct MihomoProxyAccumulator: Sendable {
             return left == right ? $0.id < $1.id : left > right
         }
         let detail = "Clash 来源仅计本次服务运行期间的连续观测；未捕获的已关闭连接无法细分。"
-        let limit = bucket?.limited == true ? " 来源已达 128 项上限，部分明细未展示。" : ""
+        let limit = bucket?.limited == true ? " 来源已达 512 项上限，部分明细未展示。" : ""
         return MihomoProxySnapshot(status: status,
             activeConnectionCount: sources.reduce(0) { $0 + $1.connectionCount },
             uploadedBytes: bucket?.upload ?? 0, downloadedBytes: bucket?.download ?? 0,
             sources: sources, sampledAt: bucket?.sampledAt,
-            message: (message.isEmpty ? detail : message) + limit, day: requestedDay, category: category)
+            message: (message.isEmpty ? detail : message) + limit, day: requestedDay, category: category, capacityLimited: bucket?.limited == true)
     }
 
     private func copying(_ source: MihomoProxySource, count: Int,
                          upload: Int64? = nil, download: Int64? = nil) -> MihomoProxySource {
         MihomoProxySource(id: source.id, displayName: source.displayName, connectionCount: count,
             uploadedBytes: upload ?? source.uploadedBytes, downloadedBytes: download ?? source.downloadedBytes,
-            appIdentity: source.appIdentity, siteName: source.siteName, viaClash: source.viaClash)
+            appIdentity: source.appIdentity, viaClash: source.viaClash)
     }
 
     private func adding(_ lhs: Int64, _ rhs: Int64) throws -> Int64 {

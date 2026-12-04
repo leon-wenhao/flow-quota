@@ -68,8 +68,25 @@ import ServiceManagement
     }
 
     public func fetchApplicationTimeline(_ query: ApplicationTimelineQuery) async throws -> ApplicationUsageTimeline {
-        guard case .applicationTimeline(let timeline) = try await send(.applicationTimeline(query)),
-              timeline.query == query else { throw PlatformError.malformedReply }
+        guard case .applicationTimelineChunk(let first) = try await send(.beginApplicationTimeline(query)) else {
+            throw PlatformError.malformedReply
+        }
+        try first.validate(expectedID: first.id, expectedOffset: 0, expectedTotal: first.totalBytes)
+        var data = first.data
+        while data.count < first.totalBytes {
+            try Task.checkCancellation()
+            guard case .applicationTimelineChunk(let next) = try await send(.applicationTimelineChunk(id: first.id, offset: data.count)) else {
+                throw PlatformError.malformedReply
+            }
+            try next.validate(expectedID: first.id, expectedOffset: data.count, expectedTotal: first.totalBytes)
+            data.append(next.data)
+        }
+        let payload = data
+        let timeline = try await Task.detached(priority: .userInitiated) {
+            try JSONDecoder().decode(ApplicationUsageTimeline.self, from: payload)
+        }.value
+        try Task.checkCancellation()
+        guard timeline.query == query else { throw PlatformError.malformedReply }
         return timeline
     }
 
@@ -90,6 +107,18 @@ import ServiceManagement
             throw PlatformError.malformedReply
         }
         return events
+    }
+
+    public func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot {
+        guard case .liveConnections(let snapshot) = try await send(.liveConnections(id: id, category: category)) else {
+            throw PlatformError.malformedReply
+        }
+        try snapshot.validate()
+        return snapshot
+    }
+
+    public func cancelLiveConnections(id: UUID) async throws {
+        try await requireAcknowledgement(.cancelLiveConnections(id: id))
     }
 
     public func setHotspotOverride(_ marked: Bool) async throws {

@@ -104,7 +104,7 @@ struct MacTrafficTimelineTests {
     let processes = try #require(ApplicationTimelinePresentation.make(result))
     let selection = try #require(meter.selection(at: fixture.start.addingTimeInterval(200), bytes: 100))
     let processSelection = try #require(processes.selection(at: fixture.start.addingTimeInterval(200), bytes: 100))
-    let tooltip = UsageTimelineTooltip(selection: selection, sourceIDs: processes.sources.map(\.id),
+    let tooltip = UsageTimelineTooltip(selection: selection,
         processSelection: processSelection, isInterface: true)
     let tooltipHost = NSHostingView(rootView: tooltip.frame(width: UsageTimelineTooltip.width))
     #expect(tooltipHost.fittingSize.height <= tooltip.height)

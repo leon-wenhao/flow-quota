@@ -70,6 +70,10 @@ enum TrafficAlertRecord {
     }
 
     static func read(_ row: SQLiteStatement) throws -> TrafficAlertEvent {
+        try read(row, summary: nil)
+    }
+
+    static func read(_ row: SQLiteStatement, summary: String?) throws -> TrafficAlertEvent {
         guard let kind = TrafficAlertKind(rawValue: row.text(2)) else { throw TrafficAlertError.invalidEvent }
         guard let category = TrafficCategory(rawValue: row.text(12)) else { throw TrafficAlertError.invalidEvent }
         let applications: TrafficAlertApplications?
@@ -81,7 +85,7 @@ enum TrafficAlertRecord {
             sourceKey: row.text(3), sourceName: row.text(4), observedBytes: row.integer(5),
             thresholdBytes: row.integer(6), windowSeconds: Int(row.integer(7)), observedSeconds: Int(row.integer(8)),
             policyVersion: row.integer(9), occurredAt: date(row.integer(10)),
-            scheduledAt: row.optionalInteger(11).map(date), applications: applications)
+            scheduledAt: row.optionalInteger(11).map(date), applications: applications, applicationSummary: summary)
         try event.validate()
         if kind == .applicationBurst, !AppKey.isCanonical(event.sourceKey) { throw TrafficAlertError.invalidEvent }
         return event

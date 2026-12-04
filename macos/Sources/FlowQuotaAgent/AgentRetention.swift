@@ -22,6 +22,7 @@ extension AgentRuntime {
     }
 
     private func maintainCurrentDay() async throws {
+        expireTimelineTransfer()
         let day = try LocalDay.key(for: Date(), in: .current)
         try await pruneIfNeeded(day: day)
     }
@@ -50,7 +51,6 @@ extension AgentRuntime {
                 sampledAtByCategory = [:]
                 interfaceSampledAt = nil
                 reconciledTrafficCache.removeAll()
-                reconciledTrafficErrors.removeAll()
             }
             lastPrunedDay = day
             retentionError = nil

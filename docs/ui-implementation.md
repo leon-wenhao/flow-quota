@@ -613,3 +613,53 @@ PanelView 移除应用添加的 18 点圆角裁切，将 material 背景和细�
 官方依据：Apple SwiftUI `Link`（https://developer.apple.com/documentation/swiftui/link）负责外部链接；`ViewThatFits`（https://developer.apple.com/documentation/swiftui/viewthatfits）按可用空间选择布局，macOS 13 起可用，满足项目 macOS 14 下限；HIG Sidebars（https://developer.apple.com/design/human-interface-guidelines/sidebars）用于导航层级、图标与文字对齐参考。工具链为 Swift tools 6.0／Swift 6 模式，Sparkle 固定 2.10.1；本机 Swift 6.4.2、macOS SDK 27.2。
 
 验证：`./scripts/build-macos.sh --debug` 完成主应用、服务编译及 ad-hoc 严格签名核验；现有偏好窗口复用／关闭不停止服务、导航清除应用编辑状态两项测试通过（含暂停与采集两种模拟服务状态）。独立原生渲染工具直接载入实际 `PreferencesWindowView`，检查 1040×800 浅色／深色和 820×620 最小尺寸；工具未启动 AppDelegate、后台轮询、更新检查或采集服务。链接使用官方 `Link` API，未触发外部页面或下载；本轮未进行真实流量或完整更新安装验收。仅生成本地开发包，未安装或发布。
+
+## 取消系统组件名称映射（2026-11-10）
+
+应用列表、菜单栏、图表及预警相关展示统一保留平台解析的 `identity.name`；删除壁纸／共享下载服务的中文名称与专属职责类别，不按组件名称猜测网络用途。规则详情中的非应用进程统一说明原始请求方和用途未确认。原始 Clash 内核也保留自身名称；已接入 Clash 来源拆分所需的精确父项判定集中于 `ClashUsageBreakdown.isProxy`，不影响来源子项。身份、规则、字节与持久化数据保持原契约，说明及验证见 `system-process-classification.md`。
+
+## 实时连接线索（2026-11-10）
+
+“计量详情”和“其他未识别”的说明提供“查看实时连接线索”，打开原生明细窗口后须点击“读取当前连接”才读取。nettop 与 Clash 分区按应用路径身份／有效目标分组；应用展开优先查看目标，PID、路径、原始连接及 API 字段在更深一层展示。只有进程信息的记录默认收进“系统与未确认来源”，不推断名称或用途。组内仅显示本次已返回连接合计，截断明确说明合计不完整。读取失败、容量截断与状态变化直接可见。窗口关闭、暂停、切网、类别或日期变化时取消并清空，数据仅留在内存，不进入统计账本、日志、偏好或通知。
+
+来源核对说明新增未归属余量、来源冲突、缺少接口父项的分钟计数，均从现有聚合派生，不更改接口总量或应用预警。当前连接只能提供排查线索，不能还原此前累计的未识别流量。实现边界、官方依据及验证限制见 `live-connections.md`。
+
+验证：完整 macOS 测试通过（`.artifacts/live-connection-tests.log`），原生明细视图以模拟连接检查浅色／深色布局；测试覆盖解析、IP／域名原样展示、容量与 IPC 上限、单源失败、取消及过期结果丢弃。未运行真实流量对照，nettop 连接 CSV 的目标系统格式与真实进程可见性仍待实机验收。本轮未安装或发布。
+
+## 2026-11-11 审查整改
+
+通用设置保留工具栏标题，将外观、菜单用量、刷新间隔与登录项放入一个分隔行卡片。应用用量与计量详情使用相同标题层级；计量详情优先接口数据及核对，正常采集说明折叠，实际异常直接可见。应用规则读取失败时，已核对的来源用量以只读来源行保留，不构造可编辑规则或原始账本；预警读取失败显示不可确认，不能显示为暂无记录。
+
+来源排行按实际行数收缩，最多268pt；排行色点与双饼图使用来源ID生成的稳定颜色，不依赖排名和十项循环，方向色另有上传／下载图例。悬停摘要超过8项时显示剩余数量及完整排行提示；完整名称与ID可查看。共享交互不改变尺寸：文字、说明、状态和整行入口仅轻微改变明暗，普通按钮／图标按钮使用低强度中性色悬停，不铺强调色底块、不添加悬停描边；保留原生开关、三态外观和完整点击区域。状态栏底部静态反馈不再重复侧栏本机数据说明。验证为八页双外观最小尺寸原生模拟渲染，加单来源／18来源图表渲染；未启动真实AppDelegate、采集服务或更新检查。
+
+## 菜单栏概览点击外部收起（2026-11-11）
+
+用户反馈概览在点击其他位置后仍然显示。现有 `NSPopover.behavior = .transient` 已配置，但 Apple 明确说明具体触发收起的交互并未完全规定，菜单及部分面板也可能不触发。因此保留原生 transient 行为，并仅在概览显示期间增加鼠标按下事件监听：本应用内通过 local monitor 判断，其他应用通过 global monitor 收起；应用失去激活时也关闭。local monitor 返回原事件，保留点击原目标的行为；不监听键盘、不请求辅助功能权限、不保存事件。
+
+面板自身及其子窗口内的点击保留；菜单栏图标的按下交给既有抬起动作处理，避免同一次点击先关闭又重新打开。再次点击图标明确调用 `close()`，面板关闭和控制器停止时移除监听与失活通知。此路径仅管理界面，不调用采集、停止服务或后台轮询接口。
+
+同日用户继续反馈概览无法点击。先增加完整 `PanelView` 的鼠标点击回归，普通应用和 accessory 两种激活策略下的类别与设置按钮原本均能响应，故未将整体现象断言为已复现。另以无窗口鼠标事件重现一项明确漏洞：原实现把面板内的屏幕坐标点击当作外部点击。现在依据 `NSEvent.locationInWindow` 文档对无窗口事件使用屏幕位置判断，local／global 共用相同判定；外部点击及失活的关闭延后到当前事件返回之后，每次打开使用独立 UUID，旧关闭任务不能影响重新打开的面板。顶层装饰描边显式禁止命中测试，不添加拦截输入的遮罩。
+
+官方依据（2026-11-11 阅读 Apple 文档）：
+
+- `NSPopover.Behavior.transient`：https://developer.apple.com/documentation/appkit/nspopover/behavior-swift.enum/transient
+- `NSEvent.addLocalMonitorForEvents(matching:handler:)`：https://developer.apple.com/documentation/appkit/nsevent/addlocalmonitorforevents(matching:handler:)
+- `NSEvent.addGlobalMonitorForEvents(matching:handler:)`：https://developer.apple.com/documentation/appkit/nsevent/addglobalmonitorforevents(matching:handler:)
+- `NSEvent.locationInWindow`（事件无关联窗口时为屏幕坐标）：https://developer.apple.com/documentation/appkit/nsevent/locationinwindow
+
+验证：项目最低 macOS 14、Swift 6 模式编译通过。`./scripts/test-macos.sh --no-parallel --filter 'StatusItemControllerTests|ControlHitAreaTests'` 十四项通过（含参数化用例；`.artifacts/status-panel-input-fix-tests.log`），其中包含完整原生概览中的双向类别切换和设置入口、无窗口事件不误关、旧关闭任务不影响重开、外部点击继续送达原目标、内部／子窗口保留及原有菜单行为。回归前无窗口事件用例失败见 `.artifacts/status-panel-windowless-before.log`。涉及激活策略和原生焦点的测试串行执行，避免测试窗口彼此失活。运行中的安装版主线程采样未发现持续阻塞；读取其原生界面两次均超时，未能确认用户截图所示无响应现象的唯一原因，也未宣称当前实例已恢复。本轮没有启动流量实验、替换安装或发布，真实安装版点击仍待复查。
+
+
+## 2026-11-11 通用访问目标来源
+
+移除固定品牌识别后，应用路径可用时优先应用；只有目标证据时显示实际域名／IP加Clash标签。完整来源行及预警明细注明“访问目标，来源应用未确认”；紧凑菜单行的悬停、无障碍和详情保留同一提示。分时与饼图沿用共享来源ID和名称，不建立另一套排名或合计。目标不是额度身份，原内核提醒保持不变。
+
+仅本机当天目标与分钟聚合及预警冻结标签持久化，不保存连接流水；旧数据不回填。新增浅／深色340pt目标行渲染，覆盖253字节域名、IPv6和紧凑行；长名称省略显示、悬停可查看完整值，未添加悬停色块或改变布局。全量490项Swift测试与两架构优化编译通过，详见任务008。
+
+## 连接明细导致概览重开后无法交互（2026-11-11）
+
+用户提供完整路径后，在原生测试中复现“其他未识别 → 查看实时连接线索 → 点外部 → 重开概览 → 分类按钮无响应”。原因是临时状态项概览上的模态 sheet 呈现没有随宿主关闭正确结束，前一轮只测试直接操作概览和外部点击，漏掉了嵌套呈现路径。
+
+连接明细改由现有偏好窗口根视图唯一承载；来源小弹窗和计量详情只发导航请求。菜单入口先关闭两层临时面板，再打开现有偏好窗口的计量详情及连接明细。显示状态集中到 `PreferencesNavigation`，完成、sheet 关闭、导航切换及偏好窗口关闭时清理状态与临时读取；不新开一套独立窗口、不改变任何流量账本。点外部仍会收起菜单概览，但连接明细的常驻宿主保留，使用“完成”关闭明细。
+
+修复前失败回归、修复后 21 项测试、读取取消及本地开发包构建／签名验证见 `live-connections.md` 的嵌套弹窗回归结果。本轮完整复现和原生回归已确认该问题的触发机制；没有安装替换当前运行版本，没有执行真实流量实验或发布。

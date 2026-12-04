@@ -22,11 +22,18 @@ struct ClashUsageBreakdownTests {
     }
 
     @Test func missingOverBudgetDirectionAndOverflowNeverShrinkParent() throws {
-        for sources in [[], [source("YouTube", 1, 100)], [source("YouTube", 0, 801)],
-                        [source("A", Int64.max, 1)], [source("A", Int64.max, 0), source("B", 1, 0)]] {
+        // Empty and overflowing inputs fall back to unknown without shrinking parent.
+        for sources in [[], [source("A", Int64.max, 1)], [source("A", Int64.max, 0), source("B", 1, 0)]] {
             let result = try ClashUsageBreakdown.split(upload: 0, download: 800, sources: sources)
             #expect(result.sources == [ClashUsageBreakdown.unknown(upload: 0, download: 800)])
         }
+        // Valid over-budget directions normalize proportionally to parent instead of discarding the minute.
+        let upOver = try ClashUsageBreakdown.split(upload: 0, download: 800, sources: [source("YouTube", 1, 100)])
+        #expect(upOver.sources.first { $0.id == "YouTube" }?.uploadedBytes == 0)
+        #expect(upOver.sources.first { $0.id == "YouTube" }?.downloadedBytes == 100)
+        #expect(upOver.sources.first { !$0.identified }?.downloadedBytes == 700)
+        let downOver = try ClashUsageBreakdown.split(upload: 0, download: 800, sources: [source("YouTube", 0, 801)])
+        #expect(downOver.sources == [source("YouTube", 0, 800)])
         #expect(throws: ClashBreakdownError.self) { try ClashUsageBreakdown.split(upload: .max, download: 1, sources: []) }
     }
 
@@ -39,9 +46,10 @@ struct ClashUsageBreakdownTests {
             sources: [ClashMinuteUsage(minute: 0, source: source("YouTube", 500)),
                       ClashMinuteUsage(minute: 60_000, source: source("YouTube", 100))])
         let grouped = try ClashMinuteBreakdown.group(result.rows, start: 0, step: 300_000)
-        #expect(grouped.first { $0.clashSourceID == ClashUsageBreakdown.unknownID }?.downloadedBytes == 700)
-        #expect(grouped.first { $0.clashSourceID == "YouTube" }?.downloadedBytes == 100)
-        #expect(result.notice != nil)
+        // Minute 0 normalizes 500 -> 400 (cannot borrow from minute 1); minute 1 keeps 100 + 300 unknown.
+        #expect(grouped.first { $0.clashSourceID == ClashUsageBreakdown.unknownID }?.downloadedBytes == 300)
+        #expect(grouped.first { $0.clashSourceID == "YouTube" }?.downloadedBytes == 500)
+        #expect(result.notice == nil)
         let noParent = try ClashMinuteBreakdown.resolve(processes: [], sources: [ClashMinuteUsage(minute: 0, source: source("YouTube", 900))])
         #expect(noParent.rows.isEmpty)
     }

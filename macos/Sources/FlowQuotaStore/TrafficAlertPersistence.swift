@@ -99,7 +99,7 @@ extension QuotaStore {
         return resolved
     }
 
-    private func trafficAlert(id: String) throws -> TrafficAlertEvent? {
+    func trafficAlert(id: String) throws -> TrafficAlertEvent? {
         try database.query("SELECT \(TrafficAlertRecord.columns) FROM traffic_alert_events WHERE id = ?",
                            [.text(id)], row: TrafficAlertRecord.read).first
     }

@@ -11,19 +11,18 @@ public struct MihomoProxySource: Codable, Sendable, Identifiable, Equatable {
     public let displayName: String
     public let connectionCount: Int
     public let appIdentity: AppIdentity?
-    public let siteName: String?
+    public var target: ClashDestination? { ClashDestination(sourceID: id) }
     public let viaClash: Bool?
     public let uploadedBytes: Int64
     public let downloadedBytes: Int64
 
     public init(id: String, displayName: String, connectionCount: Int,
                 uploadedBytes: Int64, downloadedBytes: Int64,
-                appIdentity: AppIdentity? = nil, siteName: String? = nil, viaClash: Bool? = true) {
+                appIdentity: AppIdentity? = nil, viaClash: Bool? = true) {
         self.id = id
         self.displayName = displayName
         self.connectionCount = connectionCount
         self.appIdentity = appIdentity
-        self.siteName = siteName
         self.viaClash = viaClash
         self.uploadedBytes = uploadedBytes
         self.downloadedBytes = downloadedBytes
@@ -36,6 +35,7 @@ public struct MihomoProxySource: Codable, Sendable, Identifiable, Equatable {
 }
 
 public struct MihomoProxySnapshot: Codable, Sendable, Equatable {
+    public let capacityLimited: Bool?
     public let status: MihomoProxyStatus
     public let day: String?
     public let category: TrafficCategory?
@@ -49,7 +49,8 @@ public struct MihomoProxySnapshot: Codable, Sendable, Equatable {
     public init(status: MihomoProxyStatus, activeConnectionCount: Int = 0,
                 uploadedBytes: Int64 = 0, downloadedBytes: Int64 = 0,
                 sources: [MihomoProxySource] = [], sampledAt: Date? = nil,
-                message: String = "", day: String? = nil, category: TrafficCategory? = nil) {
+                message: String = "", day: String? = nil, category: TrafficCategory? = nil, capacityLimited: Bool? = nil) {
+        self.capacityLimited = capacityLimited
         self.status = status
         self.day = day
         self.category = category

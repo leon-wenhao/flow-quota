@@ -24,22 +24,26 @@ struct ReconciledTrafficBreakdownTests {
         #expect(result.sources.first { $0.appKey == "exec:/wechat" }?.downloadedBytes == 300)
         #expect(result.sources.first { $0.kind == .unidentified }?.downloadedBytes == 300)
         #expect(result.notice?.contains("余量") == true)
+        #expect(result.diagnostics?.remainderMinutes == 1)
+        #expect(result.diagnostics?.conflictedMinutes == 0)
     }
 
-    @Test func overBudgetMinuteBecomesEntirelyUnknownWithoutClipping() throws {
+    @Test func overBudgetMinuteNormalizesProportionallyToParent() throws {
         let result = try ReconciledTrafficBreakdown.resolve(
             interfaceMinutes: [parent(100, 800)],
             processMinutes: [app("exec:/wechat", "微信", 101, 900)],
             clashMinutes: [])
         #expect(result.sources.count == 1)
-        #expect(result.sources[0].kind == .unidentified)
+        #expect(result.sources[0].kind == .application)
+        #expect(result.sources[0].appKey == "exec:/wechat")
         #expect(result.sources[0].uploadedBytes == 100)
         #expect(result.sources[0].downloadedBytes == 800)
-        #expect(result.notice?.contains("冲突") == true)
+        #expect(result.diagnostics?.conflictedMinutes == 0)
+        #expect(result.diagnostics?.remainderMinutes == 0)
     }
 
 
-    @Test func clashConflictRemainsUnknownAndVisible() throws {
+    @Test func clashOverBudgetNormalizesProportionallyToParent() throws {
         let result = try ReconciledTrafficBreakdown.resolve(
             interfaceMinutes: [parent(0, 800)],
             processMinutes: [app("exec:/Library/Application Support/clash-verge-service/cores/verge-mihomo", "Mihomo", 0, 800)],
@@ -48,9 +52,8 @@ struct ReconciledTrafficBreakdownTests {
                     source: ClashUsageSource(id: "huya", name: "虎牙直播（Clash）", uploadedBytes: 0, downloadedBytes: 900))
             ])
         #expect(result.sources.count == 1)
-        #expect(result.sources[0].kind == .unidentified)
+        #expect(result.sources[0].kind == .clash)
         #expect(result.sources[0].downloadedBytes == 800)
-        #expect(result.notice?.contains("Clash") == true)
     }
 
     @Test func clashChildrenAreCountedOnceAndUnknownRemainderIsKept() throws {

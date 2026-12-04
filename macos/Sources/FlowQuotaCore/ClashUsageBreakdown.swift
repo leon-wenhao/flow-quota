@@ -56,11 +56,14 @@ public struct ClashUsageBreakdown: Codable, Sendable, Equatable {
     }
 
     public static func isProxy(_ identity: AppIdentity) -> Bool {
-        SystemProcessClassification(identity: identity).category == .sharedProxy
+        // This exact integration endpoint identifies the parent to split, not its display name.
+        identity.key == "exec:/Library/Application Support/clash-verge-service/cores/verge-mihomo"
     }
 
-    /// The two directions are checked independently. An invalid/over-budget
-    /// interval becomes wholly unknown, never scaled or borrowed from another minute.
+    /// The two directions are checked independently. When valid source totals slightly
+    /// exceed the parent due to asynchronous sampling skew, sources are normalized
+    /// proportionally to the parent total rather than discarding the entire minute.
+    /// Invalid data or identity conflicts still fall back to unknown.
     public static func split(upload: Int64, download: Int64, sources: [ClashUsageSource]) throws -> Self {
         guard upload >= 0, download >= 0 else { throw ClashBreakdownError.invalid }
         _ = try add(upload, download)
@@ -76,18 +79,68 @@ public struct ClashUsageBreakdown: Codable, Sendable, Equatable {
                     uploadedBytes: try add(old?.uploadedBytes ?? 0, source.uploadedBytes),
                     downloadedBytes: try add(old?.downloadedBytes ?? 0, source.downloadedBytes))
             }
-            let usedUpload = try named.values.reduce(Int64(0)) { try add($0, $1.uploadedBytes) }
-            let usedDownload = try named.values.reduce(Int64(0)) { try add($0, $1.downloadedBytes) }
-            guard usedUpload <= upload, usedDownload <= download else { throw ClashBreakdownError.invalid }
-            var result = Array(named.values).filter { $0.uploadedBytes > 0 || $0.downloadedBytes > 0 }
-            if upload > usedUpload || download > usedDownload || result.isEmpty {
-                result.append(unknown(upload: upload - usedUpload, download: download - usedDownload))
+            let ordered = sorted(Array(named.values))
+            let usedUpload = try ordered.reduce(Int64(0)) { try add($0, $1.uploadedBytes) }
+            let usedDownload = try ordered.reduce(Int64(0)) { try add($0, $1.downloadedBytes) }
+            let scaledUploads = usedUpload > upload
+                ? scaleProportionally(ordered.map(\.uploadedBytes), total: usedUpload, target: upload)
+                : ordered.map(\.uploadedBytes)
+            let scaledDownloads = usedDownload > download
+                ? scaleProportionally(ordered.map(\.downloadedBytes), total: usedDownload, target: download)
+                : ordered.map(\.downloadedBytes)
+            var result: [ClashUsageSource] = []
+            var finalUpload: Int64 = 0
+            var finalDownload: Int64 = 0
+            for (index, source) in ordered.enumerated() {
+                let up = scaledUploads[index]
+                let down = scaledDownloads[index]
+                finalUpload = try add(finalUpload, up)
+                finalDownload = try add(finalDownload, down)
+                if up > 0 || down > 0 {
+                    result.append(ClashUsageSource(id: source.id, name: source.name,
+                        uploadedBytes: up, downloadedBytes: down))
+                }
+            }
+            if upload > finalUpload || download > finalDownload || result.isEmpty {
+                result.append(unknown(upload: upload - finalUpload, download: download - finalDownload))
             }
             return Self(sources: sorted(result), notice: nil)
         } catch {
             return Self(sources: [unknown(upload: upload, download: download)],
                 notice: "部分 Clash 来源与对应分钟内核计数无法核对，该分钟完整保留为其他未识别。原始证据见计量详情。")
         }
+    }
+
+    /// Deterministic largest-remainder integer scaling so scaled values sum exactly to `target`.
+    public static func scaleProportionally(_ values: [Int64], total: Int64, target: Int64) -> [Int64] {
+        guard !values.isEmpty, total > 0, target > 0 else { return values.map { _ in 0 } }
+        guard total > target else { return values }
+        var scaled = [Int64](repeating: 0, count: values.count)
+        var remainders: [(index: Int, remainder: UInt64)] = []
+        remainders.reserveCapacity(values.count)
+        let denom = UInt64(total)
+        let tgt = UInt64(target)
+        var assigned: Int64 = 0
+        for (index, value) in values.enumerated() where value > 0 {
+            let product = UInt64(value).multipliedFullWidth(by: tgt)
+            let (quotient, rem) = denom.dividingFullWidth(product)
+            let q = Int64(quotient)
+            scaled[index] = q
+            assigned += q
+            remainders.append((index, rem))
+        }
+        var leftover = target - assigned
+        if leftover > 0 {
+            remainders.sort {
+                if $0.remainder != $1.remainder { return $0.remainder > $1.remainder }
+                return $0.index < $1.index
+            }
+            for entry in remainders where leftover > 0 {
+                scaled[entry.index] += 1
+                leftover -= 1
+            }
+        }
+        return scaled
     }
 
     public static func unknown(upload: Int64, download: Int64) -> ClashUsageSource {

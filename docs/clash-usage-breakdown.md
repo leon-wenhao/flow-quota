@@ -17,7 +17,7 @@
 
 ## schema v9（先设计后实现）
 
-新实体 `clash_source_usage_minutes`：保存已验证的当天 Clash 来源分钟汇总，使暂停、服务重启不删除已记录明细。字段：day TEXT（本地自然日）、category TEXT（metered/ordinary）、minute_start_ms INTEGER（UTC 毫秒，分钟对齐）、source_id TEXT（既有受控站点／应用身份，最多 8192 UTF-8 bytes）、name TEXT（显示名，最多 512 bytes）、identified INTEGER（0/1）、uploaded_bytes / downloaded_bytes INTEGER（非负、合计不溢出 Int64）、sample_count INTEGER（正数）。主键 `(day, category, minute_start_ms, source_id)` 支持分类与范围读取，不增加重复索引；无外键，因为来源不是应用额度身份。只存聚合，不保存原始域名、IP、连接 ID、内容或规则。
+新实体 `clash_source_usage_minutes`：保存已验证的当天 Clash 来源分钟汇总，使暂停、服务重启不删除已记录明细。字段：day TEXT（本地自然日）、category TEXT（metered/ordinary）、minute_start_ms INTEGER（UTC 毫秒，分钟对齐）、source_id TEXT（应用／通用目标来源身份，旧站点ID原样读取，最多 8192 UTF-8 bytes）、name TEXT（显示名，最多 512 bytes）、identified INTEGER（0/1）、uploaded_bytes / downloaded_bytes INTEGER（非负、合计不溢出 Int64）、sample_count INTEGER（正数）。主键 `(day, category, minute_start_ms, source_id)` 支持分类与范围读取，不增加重复索引；无外键，因为来源不是应用额度身份。只存聚合，2026-11-11用户批准保存本机当天目标域名／IP与分钟汇总，不保存连接 ID、端口序列、完整URL、DNS流水、内容或规则。
 
 每类当日最多 128 个来源、32768 个来源分钟行，超过时事务失败、提示可见；父项与接口独立继续计量，未保存部分体现为未识别。约两秒每批事务写入；原计数基线仅在提交成功后推进，失败重建来源基线，不补间断。服务读取旧内存累计不回填到新表，升级前父项量保留为未识别。所有读取与写入由服务经 Store actor 负责，UI 不直接访问 SQLite。
 
@@ -33,3 +33,16 @@
 ## 实施与验证记录
 
 已落地共享拆分器、schema v9、受控服务查询、各页面及触发时预警子项。全量431项通过，arm64/x86_64优化构建与严格ad-hoc签名检查通过；详细证据与未实测边界见 `implementation-status.md` 最后一节。本轮为本地源码变更，尚未生成新版本发布。
+
+## 2026-11-11 审查整改
+
+日常来源查询无物理接口分钟时不再回退原始进程量；无效数字、身份及Clash子项冲突仅将对应分钟完整接口父项归未识别，其余分钟保留。应用规则读取故障与接口数据分开，已核对来源可只读展示，规则／预警仍使用原账本。
+
+分时时间线采用来源字典和整数行编码，通过XPC按512KiB分块传递；含base64与协议字段的每条响应仍小于1MiB。服务最多保留一个32MiB以内的冻结编码，30秒后拒绝继续读取；新查询替换旧编码、末块立即释放，后台日期检查也清理过期／非当天编码。查询超过容量时显式报错，不截断来源或提高IPC上限。客户端校验ID、偏移、总长度、查询与结构，大编码解码在后台执行。详细用例与结果见`docs/tasks/007-audit-remediation.md`。
+
+
+## 2026-11-11 通用来源替代固定站点
+
+YouTube、虎牙仅是示例，删除按品牌和域名白名单识别的代码。新采样优先使用有效完整应用路径；无应用身份时使用经过校验的实际域名或数值IP，标注来源应用未确认。域名与IP是访问目标证据，不证明发起应用，不执行DNS，不生成独立额度，不与原始内核重复相加。域名不同不按品牌猜测合并，host/sniffHost矛盾保守保留未知目标。连接累计不能回填历史未识别量。
+
+用户已批准仅本机当前日目标标识与分钟汇总落库、随当天预警冻结标签；不保存连接ID、完整URL、端口序列、DNS流水或内容，不写入日志／偏好。沿用schema v9现有source_id/name，不新增实体，容量、事务、清理及旧记录原样读取保持不变。详情见database-design.md的通用目标聚合章节。

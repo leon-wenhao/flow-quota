@@ -92,3 +92,9 @@ private final class BirthSequence: @unchecked Sendable {
     #expect(reset.increments.first?.uploadedBytes == 0)
     #expect(reset.increments.first?.downloadedBytes == 0)
 }
+
+@Test func executableVersionSuffixIsPartOfDisplayName() throws {
+    let value = try #require(resolver(path: "/usr/local/bin/python3.13").resolve(sampleCounter, capturedAt: sampleDate))
+    #expect(value.identity.name == "python3.13")
+    #expect(value.identity.key == "exec:/usr/local/bin/python3.13")
+}

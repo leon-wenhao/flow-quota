@@ -74,8 +74,8 @@ func applicationTimelineFixture(observed: Bool = true) -> ApplicationUsageTimeli
     _ = NSApplication.shared
     let data = try #require(ApplicationTimelinePresentation.make(applicationTimelineFixture()))
     let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
-        UsagePieChart(data: data.pie(.upload), title: "上传", sourceIDs: data.sources.map(\.id))
-        UsagePieChart(data: data.pie(.download), title: "下载", sourceIDs: data.sources.map(\.id))
+        UsagePieChart(data: data.pie(.upload), title: "上传")
+        UsagePieChart(data: data.pie(.download), title: "下载")
     }.frame(width: 520))
     host.layoutSubtreeIfNeeded()
     #expect(host.fittingSize.width == 520)

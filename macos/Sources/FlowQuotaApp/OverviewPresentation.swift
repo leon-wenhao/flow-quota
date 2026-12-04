@@ -3,29 +3,29 @@ import Foundation
 
 extension AppState {
     var networkName: String {
-        guard connected, snapshotIsCurrent else { return "网络未知" }
+        guard connected, snapshotIsCurrent else { return "网络未连接" }
         switch snapshot?.network {
-        case .expensive: return "高成本网络"
-        case .hotspot: return "手动热点"
-        case .ordinary: return "普通网络"
-        case .unknown, nil: return "网络未知"
+        case .expensive: return "手机热点"
+        case .hotspot: return "手机热点（手动）"
+        case .ordinary: return "常规网络"
+        case .unknown, nil: return "网络未连接"
         }
     }
 
     var interfaceSummary: String {
-        guard connected else { return "服务未连接 · 用量未知" }
-        guard snapshotIsCurrent else { return "状态已过期 · 请刷新" }
+        guard connected else { return "后台服务未连接" }
+        guard snapshotIsCurrent else { return "数据已过期，请刷新" }
         guard interfaceUsageAvailable else {
-            return snapshot?.monitoring == .paused ? "暂无有效累计 · 暂停期间流量未知" : "接口用量暂不可用 · 查看详情"
+            return snapshot?.monitoring == .paused ? "监控已暂停" : "暂无流量记录"
         }
-        if snapshot?.monitoring == .paused { return "已保留今日累计 · 暂停期间流量未知" }
-        return interfaceUsageIsPreserved ? "已保留今日累计 · 当前接口未计量" : "上传＋下载 · 仅含已观测流量"
+        if snapshot?.monitoring == .paused { return "监控已暂停" }
+        return interfaceUsageIsPreserved ? "当前未在统计此网络" : "正在实时统计"
     }
 
     /// Shared by the overview and history: routine state belongs in diagnostics,
     /// while configuration, sampling, storage and capacity failures stay visible.
     var trafficAlertWarning: String? {
         guard connected, snapshotIsCurrent, let message = snapshot?.trafficAlertMessage else { return nil }
-        return TrafficAlertDiagnostics.warning(in: message)
+        return TrafficAlertDiagnostics.warning(issues: snapshot?.trafficAlertDiagnostics, legacyMessage: message)
     }
 }

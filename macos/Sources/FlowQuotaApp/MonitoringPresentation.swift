@@ -5,15 +5,24 @@ import SwiftUI
 @MainActor struct MonitoringPresentation {
     let state: AppState
 
+    var isStarting: Bool {
+        guard state.connected, state.snapshotIsCurrent else { return false }
+        if state.snapshot?.monitoring == .collecting && !state.usageAvailable { return true }
+        return state.samplingEnabled == true
+            && state.snapshot?.monitoring == .unavailable
+            && (state.snapshot?.message.hasPrefix("采集正在启动") == true)
+    }
+
     var title: String {
-        guard state.connected else { return "采样服务未连接" }
-        guard state.snapshotIsCurrent else { return "采样状态已过期" }
+        guard state.connected else { return "后台服务未连接" }
+        guard state.snapshotIsCurrent else { return "数据已过期" }
+        if isStarting { return "正在启动监控…" }
         switch state.snapshot?.monitoring {
-        case .unavailable: return "应用采集未就绪"
-        case .collecting: return state.usageAvailable ? "应用采集中" : "等待首次应用采样"
-        case .paused: return "应用采集已暂停"
-        case .failed: return "应用采集异常"
-        case nil: return "采样状态未知"
+        case .unavailable: return "监控未就绪"
+        case .collecting: return "正在监控流量"
+        case .paused: return "监控已暂停"
+        case .failed: return "监控异常"
+        case nil: return "状态未知"
         }
     }
 
@@ -24,13 +33,18 @@ import SwiftUI
         state.connected && state.snapshotIsCurrent && state.snapshot?.monitoring == .failed
     }
     var showsFailureReason: Bool {
-        state.connected && state.snapshotIsCurrent
+        state.connected && state.snapshotIsCurrent && !isStarting
             && (state.snapshot?.monitoring == .failed || state.snapshot?.monitoring == .unavailable)
     }
-    var statusColor: Color { failed ? .red : (collecting && state.usageAvailable ? .green : .orange) }
+    var statusColor: Color {
+        if failed { return .red }
+        if isStarting { return .accentColor }
+        return collecting && state.usageAvailable ? .green : .orange
+    }
     var symbol: String {
         if failed { return "exclamationmark.triangle.fill" }
-        if collecting { return state.usageAvailable ? "waveform.path" : "hourglass" }
+        if isStarting { return "hourglass" }
+        if collecting { return "waveform.path" }
         if state.connected && state.snapshotIsCurrent && state.snapshot?.monitoring == .paused {
             return "pause.circle.fill"
         }

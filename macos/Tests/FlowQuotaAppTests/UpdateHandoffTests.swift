@@ -13,7 +13,7 @@ import Sparkle
     var unregisterGate: CheckedContinuation<Void, Never>?
     var holdUnregister = false
 
-    init(monitoring: MonitoringStatus = .collecting) { client = FakeAgentClient(monitoring: monitoring) }
+    init(monitoring: MonitoringStatus = .collecting) { client = FakeAgentClient(monitoring: monitoring, samplingEnabled: monitoring != .paused) }
     func isRegisteredForUpdate() throws -> Bool { registered }
     func fetchSnapshot() async throws -> AgentSnapshot {
         events.append("snapshot")
@@ -189,4 +189,28 @@ func failureNeverReleasesInstallationAndRetryKeepsIntent(step: String) async thr
     #expect(!updater.readyToTerminate)
     #expect(service.events.last == "restore-active")
     #expect(updater.errorMessage?.contains("更新未完成") == true)
+}
+
+@MainActor @Test func unavailableMonitoringPreservesExplicitPausedIntent() async throws {
+    let service = UpdateTestService(monitoring: .unavailable)
+    service.client.state = AgentSnapshot(generatedAt: Date(), network: .unknown, readiness: .notInstalled,
+        applications: [], message: "Fixture", monitoring: .unavailable, samplingEnabled: false)
+    let store = temporaryUpdateStore()
+    let handoff = UpdateHandoff(service: service, store: store, build: "26")
+    try await handoff.prepare(targetBuild: "27")
+    #expect(try store.read()?.resumeSampling == false)
+}
+
+@MainActor @Test(arguments: ["unknown", "stale", "conflict"])
+func unconfirmedSamplingIntentRefusesUpdate(mode: String) async throws {
+    let service = UpdateTestService()
+    service.client.state = AgentSnapshot(generatedAt: Date().addingTimeInterval(mode == "stale" ? -60 : 0),
+        network: .unknown, readiness: .notInstalled, applications: [], message: "Fixture",
+        monitoring: mode == "conflict" ? .paused : .unavailable,
+        samplingEnabled: mode == "unknown" ? nil : true)
+    let store = temporaryUpdateStore()
+    let handoff = UpdateHandoff(service: service, store: store, build: "26")
+    await #expect(throws: (any Error).self) { try await handoff.prepare(targetBuild: "27") }
+    #expect(!store.hasPendingInstallation)
+    #expect(service.events == ["snapshot"])
 }

@@ -28,7 +28,7 @@ import Testing
     #expect(state.totalUsage == nil)
     #expect(!state.interfaceUsageAvailable)
     #expect(state.menuBarUsageText == "—")
-    #expect(state.interfaceUsageReason.contains("不会用于补齐"))
+    #expect(state.interfaceUsageReason.contains("暂无流量记录"))
     #expect(state.interfaceServiceMessage == "接口总量尚未就绪。")
 }
 
@@ -70,7 +70,7 @@ import Testing
         await state.refresh()
         #expect(state.totalUsage == nil)
         #expect(!state.interfaceUsageAvailable)
-        #expect(state.interfaceUsageReason.contains("字节计数"))
+        #expect(state.interfaceUsageReason.contains("流量数据异常"))
         #expect(state.menuBarUsageText == "—")
     }
 }
@@ -85,7 +85,7 @@ import Testing
         #expect(!state.snapshotIsCurrent)
         #expect(state.totalUsage == nil)
         #expect(!state.interfaceUsageAvailable)
-        #expect(state.interfaceUsageReason.contains("快照已过期"))
+        #expect(state.interfaceUsageReason.contains("数据已过期"))
     }
 }
 
@@ -110,9 +110,9 @@ import Testing
     await state.refresh()
     #expect(state.totalUsage == 200)
     #expect(state.interfaceUsageIsPreserved)
-    #expect(state.interfaceUsageReason.contains("采集已暂停"))
+    #expect(state.interfaceUsageReason.contains("监控已暂停"))
     #expect(state.menuBarUsageText == "200B")
-    #expect(state.interfaceMenuHelp.contains("采集已暂停"))
+    #expect(state.interfaceMenuHelp.contains("监控已暂停"))
     #expect(state.interfaceMenuHelp.contains(client.state.interfaceMessage))
 }
 
@@ -127,7 +127,7 @@ import Testing
         #expect(state.interfaceUsageIsPreserved == (usage != nil))
         #expect(state.interfaceServiceMessage == message)
         #expect(state.interfaceMenuHelp.contains(message))
-        #expect(state.interfaceSampleTimeText.contains("尚无有效采样时间"))
+        #expect(state.interfaceSampleTimeText.contains("暂无"))
         if usage != nil { #expect(state.interfaceUsageReason.contains("保留")) }
     }
 }
@@ -141,7 +141,7 @@ import Testing
     await state.refresh()
     #expect(state.totalUsage == 200)
     #expect(state.interfaceUsageIsPreserved)
-    #expect(state.interfaceSampleTimeText.contains(sampleTime.formatted(date: .abbreviated, time: .standard)))
+    #expect(state.interfaceSampleTimeText.contains(sampleTime.formatted(date: .omitted, time: .standard)))
     #expect(state.interfaceMenuHelp.contains("已停止累计"))
 }
 

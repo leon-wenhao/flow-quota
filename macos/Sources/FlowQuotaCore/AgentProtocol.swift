@@ -2,6 +2,10 @@ import Foundation
 
 public enum AgentRequest: Codable, Sendable {
     case snapshot
+    case liveConnections(id: UUID, category: TrafficCategory)
+    case cancelLiveConnections(id: UUID)
+    case beginApplicationTimeline(ApplicationTimelineQuery)
+    case applicationTimelineChunk(id: UUID, offset: Int)
     case applicationTimeline(ApplicationTimelineQuery)
     case saveRule(appKey: String, rule: QuotaRule)
     case saveCategoryRule(category: TrafficCategory, appKey: String, rule: QuotaRule)
@@ -19,6 +23,8 @@ public enum AgentRequest: Codable, Sendable {
 
 public enum AgentReply: Codable, Sendable {
     case snapshot(AgentSnapshot)
+    case liveConnections(LiveConnectionSnapshot)
+    case applicationTimelineChunk(ApplicationTimelineChunk)
     case applicationTimeline(ApplicationUsageTimeline)
     case trafficAlertHistory([TrafficAlertEvent])
     case trafficAlertDetails(TrafficAlertEvent)

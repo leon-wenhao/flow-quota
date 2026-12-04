@@ -6,19 +6,17 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Label("本地流量采样与提醒", systemImage: "internaldrive").font(.title2.bold())
-            Text("规则、当前日用量和通知状态只留在本机。无需账户，不上传流量内容、网址或聊天记录。")
+            Label("快速上手", systemImage: "personalhotspot").font(.title2.bold())
+            Text("帮你看清电脑连手机热点时是哪些应用在耗流量，并在超额前及时提醒。所有统计只保存在本机，不上传任何数据。")
                 .font(.body)
-            step("1", title: "了解计量范围", detail: "顶部为独立的本机物理接口上传＋下载观测总量，含局域网流量与协议开销，不含手机自身或其他设备流量，也不是运营商账单。高成本网络自动计量，手动热点计入同一当日累计。启动、切网、跨日和采样间断会重建基线，不追溯未知流量。")
-            step("2", title: "启用本地采样服务", detail: "启用服务后查看真实采样状态。热点／高成本与普通网络分别统计和设置提醒，普通网络提醒默认关闭。网络未知时不分配新增流量；手动热点可修正当前分类。高成本网络不等于已确认的手机热点。VPN 或路由归属不明确时，接口总量可能不可用，请查看接口服务说明。")
+                .foregroundStyle(.secondary)
+            step("1", title: "自动区分热点与常规网络", detail: "连接手机热点时会自动归入「手机热点」统计并开启预警；连普通 Wi‑Fi 时独立归入「常规网络」。若系统未识别出热点，可在菜单栏顶部点击网络状态一键手动标记。")
+            step("2", title: "开启流量监控", detail: "确认下方监控开关已开启，即可实时统计本机总流量与各个应用的真实消耗（如使用 Clash Verge，也会自动拆分出经过代理的应用流量）。")
             MonitoringBanner(state: state)
-            step("3", title: "本地通知", detail: "总流量由物理接口采样，列表显示应用和 Clash 来源；无法识别的 Clash 部分完整保留。接口每日／短时预警独立判断；每个应用／服务另有短时阈值，列表中的应用可设置每日阈值，Clash 整体阈值在用量详情中设置。允许通知后由主应用投递，关闭面板仍继续，需保留主应用运行。")
+            step("3", title: "开启提醒通知", detail: "允许本地通知后，当今日总流量、短时突发流量或单个应用达到你设置的阈值时，系统会立即弹窗提醒（本工具只提醒，不会强行断网）。")
             NotificationPermissionView(permission: state.notifications)
-            step("4", title: "检查开机启动", detail: "在“通用设置”中选择是否登录时启动；若系统要求批准，页面会显示处理入口。")
-            SettingsUsageGuide()
-            Text("本版本只采样与提醒，不自动阻断。退出应用会请求停止采集，再等待服务确认。")
-                .font(.caption).foregroundStyle(.secondary)
-            Button("了解，查看用量面板", systemImage: "arrow.right") { continueToOverview() }
+            step("4", title: "按需开启开机启动", detail: "可在「通用设置」中开启开机自动启动，方便随时查看热点流量。")
+            Button("开始使用", systemImage: "arrow.right") { continueToOverview() }
                 .settingsAction(prominent: true)
         }
     }

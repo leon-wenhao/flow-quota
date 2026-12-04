@@ -6,25 +6,32 @@ import SwiftUI
 /// Owns the public AppKit status item so secondary clicks can open a native menu.
 /// The existing SwiftUI panel and application-lifetime polling remain independent.
 @MainActor
-final class StatusItemController: NSObject {
+final class StatusItemController: NSObject, NSPopoverDelegate {
     let statusItem: NSStatusItem
     private let state: AppState
     private let openPreferences: (PreferencesNavigation.Page) -> Void
     private let openApplication: (ApplicationSnapshot) -> Void
+    private let openLiveConnections: (() -> Void)?
     private let checkForUpdates: () -> Void
     private let quit: () -> Void
     private let defaults: UserDefaults
     private var stopped = false
     private(set) var panel: NSPopover?
+    private weak var panelAnchor: NSView?
+    private var localPanelMonitor: Any?
+    private var globalPanelMonitor: Any?
+    private var panelPresentationID: UUID?
 
     init(state: AppState, defaults: UserDefaults = .standard,
          openPreferences: @escaping (PreferencesNavigation.Page) -> Void,
          openApplication: @escaping (ApplicationSnapshot) -> Void,
-         checkForUpdates: @escaping () -> Void, quit: @escaping () -> Void) {
+         checkForUpdates: @escaping () -> Void, quit: @escaping () -> Void,
+         openLiveConnections: (() -> Void)? = nil) {
         self.state = state
         self.defaults = defaults
         self.openPreferences = openPreferences
         self.openApplication = openApplication
+        self.openLiveConnections = openLiveConnections
         self.checkForUpdates = checkForUpdates
         self.quit = quit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -45,6 +52,7 @@ final class StatusItemController: NSObject {
         guard !stopped else { return }
         stopped = true
         panel?.close()
+        stopPanelDismissal()
         NotificationCenter.default.removeObserver(self)
         NSStatusBar.system.removeStatusItem(statusItem)
     }
@@ -89,7 +97,7 @@ final class StatusItemController: NSObject {
 
     func togglePanel(relativeTo button: NSView) {
         if let panel, panel.isShown {
-            panel.performClose(nil)
+            panel.close()
             return
         }
         if panel == nil {
@@ -98,17 +106,130 @@ final class StatusItemController: NSObject {
                 openApplication: { [weak self] application in
                     self?.panel?.close()
                     self?.openApplication(application)
-                }).appAppearance())
+                }).appAppearance().environment(\.openLiveConnections, { [weak self] in
+                    guard let self else { return }
+                    self.panel?.close()
+                    if let open = self.openLiveConnections { open() }
+                    else { self.openPreferences(.details) }
+                }))
             let popover = NSPopover()
-            popover.behavior = .transient
+            popover.delegate = self
+            popover.behavior = .applicationDefined
             popover.animates = false
             popover.contentViewController = host
             popover.contentSize = host.view.fittingSize
             panel = popover
         }
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        panelAnchor = button
+        panelPresentationID = UUID()
         panel?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         panel?.contentViewController?.view.window?.makeKey()
+        if panel?.isShown == true { startPanelDismissal() }
+    }
+
+    private func startPanelDismissal() {
+        stopPanelDismissal()
+        // Use applicationDefined behavior + explicit monitors so status-bar clicks cleanly
+        // toggle without mouseDown/mouseUp bounce, child popovers stay open, and clicking
+        // Preferences or another app dismisses deterministically.
+        let localEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        let globalClicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        localPanelMonitor = NSEvent.addLocalMonitorForEvents(matching: localEvents) { [weak self] event in
+            MainActor.assumeIsolated {
+                if event.type == .keyDown {
+                    if event.keyCode == 53 { self?.dismissPanelForEscape() }
+                } else {
+                    self?.dismissPanelForOutsideClick(event)
+                }
+            }
+            return event
+        }
+        globalPanelMonitor = NSEvent.addGlobalMonitorForEvents(matching: globalClicks) { [weak self] event in
+            MainActor.assumeIsolated { self?.dismissPanelForOutsideClick(event) }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(applicationResignedActive),
+            name: NSApplication.didResignActiveNotification, object: NSApplication.shared)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey(_:)),
+            name: NSWindow.didBecomeKeyNotification, object: nil)
+    }
+
+    private func stopPanelDismissal() {
+        if let localPanelMonitor { NSEvent.removeMonitor(localPanelMonitor) }
+        if let globalPanelMonitor { NSEvent.removeMonitor(globalPanelMonitor) }
+        localPanelMonitor = nil
+        globalPanelMonitor = nil
+        NotificationCenter.default.removeObserver(self,
+            name: NSApplication.didResignActiveNotification, object: NSApplication.shared)
+        NotificationCenter.default.removeObserver(self,
+            name: NSWindow.didBecomeKeyNotification, object: nil)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        stopPanelDismissal()
+        panelAnchor = nil
+        panelPresentationID = nil
+    }
+
+    @objc private func applicationResignedActive() { schedulePanelDismissal() }
+
+    @objc private func windowDidBecomeKey(_ notification: Notification) {
+        guard let keyWindow = notification.object as? NSWindow,
+              let panel, panel.isShown else { return }
+        if isPanelOrChildWindow(keyWindow) { return }
+        schedulePanelDismissal()
+    }
+
+    private func dismissPanelForEscape() {
+        guard let panel, panel.isShown,
+              let panelWindow = panel.contentViewController?.view.window else { return }
+        // Let child popovers (e.g. hotspot toggle, feedback) consume Escape first.
+        if !(panelWindow.childWindows ?? []).isEmpty || panelWindow.attachedSheet != nil { return }
+        schedulePanelDismissal()
+    }
+
+    private func isPanelOrChildWindow(_ candidate: NSWindow) -> Bool {
+        guard let panelWindow = panel?.contentViewController?.view.window else { return false }
+        var current: NSWindow? = candidate
+        while let win = current {
+            if win === panelWindow { return true }
+            current = win.parent
+        }
+        func contains(_ parent: NSWindow, target: NSWindow) -> Bool {
+            for child in parent.childWindows ?? [] {
+                if child === target || contains(child, target: target) { return true }
+            }
+            return false
+        }
+        return contains(panelWindow, target: candidate)
+    }
+
+    private func schedulePanelDismissal() {
+        guard let id = panelPresentationID else { return }
+        // Finish dispatching the original click before mutating its window hierarchy.
+        // A queued dismissal belongs only to this opening, never a reopened panel.
+        Task { @MainActor [weak self] in
+            guard let self, self.panelPresentationID == id else { return }
+            self.panel?.close()
+        }
+    }
+
+    func dismissPanelForOutsideClick(_ event: NSEvent) {
+        guard let panel, panel.isShown else { return }
+        // Let the status button's mouse-up action toggle the existing panel;
+        // closing on mouse-down would otherwise reopen it on that same click.
+        if let anchor = panelAnchor, let window = anchor.window, event.window === window,
+           anchor.bounds.contains(anchor.convert(event.locationInWindow, from: nil)) { return }
+        if event.window == nil {
+            // AppKit supplies screen coordinates when no window is attached.
+            // A missing window is not evidence that the click was outside.
+            let point = event.locationInWindow
+            if let window = panel.contentViewController?.view.window,
+               window.frame.contains(point) { return }
+            if let anchor = panelAnchor, let window = anchor.window,
+               window.convertToScreen(anchor.convert(anchor.bounds, to: nil)).contains(point) { return }
+        }
+        if let eventWindow = event.window, isPanelOrChildWindow(eventWindow) { return }
+        schedulePanelDismissal()
     }
 
     private func showPreferences(_ page: PreferencesNavigation.Page) {

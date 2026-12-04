@@ -45,7 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openPreferences: { [weak self] in self?.preferences.show($0) },
             openApplication: { [weak self] in self?.preferences.showApplication($0) },
             checkForUpdates: { [weak self] in self?.state.updater.check() },
-            quit: { [weak self] in self?.state.requestQuit() })
+            quit: { [weak self] in self?.state.requestQuit() },
+            openLiveConnections: { [weak self] in self?.preferences.showLiveConnections() })
         if state.notifications.available {
             UNUserNotificationCenter.current().delegate = notificationDelegate
         }
@@ -54,6 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 suspend: { [weak self] in self?.monitor.stop() },
                 resume: { [weak self] in self?.monitor.start() },
                 showRecovery: { [weak self] in self?.preferences.show(.about) })
+            await state.refresh()
+            // Auto-start the background monitoring service on normal launch if it isn't running yet.
+            let verifyPaused = ProcessInfo.processInfo.environment["FLOW_QUOTA_VERIFY_PAUSED"] == "1"
+            if !state.connected && !verifyPaused && !state.updater.needsRecovery && !state.busy && !state.quitRequested {
+                state.enableAgent()
+            }
             monitor.start()
         }
         guard ProcessInfo.processInfo.arguments.contains("--window") else { return }

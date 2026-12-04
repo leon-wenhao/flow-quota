@@ -33,7 +33,8 @@ extension AppState {
         categorySnapshot?.interfaceSampledAt ?? (selectedTrafficCategory == .metered ? snapshot?.interfaceSampledAt : nil)
     }
     var categoryPolicy: TrafficAlertPolicy? {
-        categorySnapshot?.trafficAlertPolicy ?? (selectedTrafficCategory == .metered ? snapshot?.trafficAlertPolicy : nil)
+        guard categorySnapshot?.trafficAlertError == nil else { return nil }
+        return categorySnapshot?.trafficAlertPolicy ?? (selectedTrafficCategory == .metered ? snapshot?.trafficAlertPolicy : nil)
     }
     var categoryEvents: [TrafficAlertEvent] {
         categorySnapshot?.trafficAlertEvents ?? (selectedTrafficCategory == .metered ? snapshot?.trafficAlertEvents ?? [] : [])

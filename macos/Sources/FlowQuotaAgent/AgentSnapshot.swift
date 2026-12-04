@@ -11,12 +11,13 @@ extension AgentRuntime {
         var categories: [TrafficCategorySnapshot] = []
         var notices: [ReminderNotification] = []
         var pending: [TrafficAlertEvent] = []
+        var receiptErrors: [String] = []
         let currentSample = currentDaySample(sampledAt, day: day)
         for category in TrafficCategory.allCases {
             let data = try await categorySnapshot(category, day: day, path: path, now: now)
             categories.append(data)
             let policy = data.trafficAlertPolicy
-            if monitoring != .paused {
+            if monitoring != .paused, data.trafficAlertError == nil {
                 pending += data.trafficAlertEvents.filter {
                     $0.scheduledAt == nil && $0.policyVersion == policy.version
                         && policy.threshold(for: $0.kind) == $0.thresholdBytes
@@ -26,7 +27,9 @@ extension AgentRuntime {
             // A path change must not suppress an earned notification from the other
             // ledger. Versions, durable receipts and OS IDs are category-scoped.
             if monitoring == .collecting, currentSample != nil {
-                let delivered = try await store.deliveredNotifications(day: day, category: category)
+                let delivered: Set<QuotaNotificationKey>
+                do { delivered = try await store.deliveredNotifications(day: day, category: category) }
+                catch { receiptErrors.append("提醒回执读取失败：\(error.localizedDescription)"); continue }
                 for row in data.applications {
                     guard let rule = row.rule, let limit = rule.limitBytes else { continue }
                     let identity = try QuotaIdentity(appKey: row.identity.key, day: day, ruleVersion: rule.version)
@@ -41,6 +44,7 @@ extension AgentRuntime {
             }
         }
         let metered = categories[0]
+        let readErrors = categories.flatMap { [$0.applicationError, $0.trafficAlertError].compactMap { $0 } } + receiptErrors
         let stale = (sampledAt ?? samplingStartedAt).map { now.timeIntervalSince($0) > 12 } ?? false
         let active = monitoring == .collecting || monitoring == .unavailable
         let status: MonitoringStatus = active && stale ? .failed : monitoring
@@ -54,15 +58,29 @@ extension AgentRuntime {
             interfaceUsage: metered.interfaceUsage, interfaceSampledAt: metered.interfaceSampledAt,
             interfaceMessage: interfaceStatusMessage(at: now), trafficAlertPolicy: metered.trafficAlertPolicy,
             trafficAlertEvents: Array(metered.trafficAlertEvents.prefix(64)), pendingTrafficAlerts: Array(pending.prefix(16)),
-            trafficAlertMessage: interfaceAlertMessage + " " + applicationAlertMessage + " " + alertAttributionMessage, trafficCategories: categories, mihomoProxy: mihomoProxy)
+            trafficAlertMessage: ([interfaceAlertMessage, applicationAlertMessage, alertAttributionMessage] + readErrors).joined(separator: " "), trafficCategories: categories, mihomoProxy: mihomoProxy, networkGeneration: path.generation,
+            trafficAlertDiagnostics: interfaceAlertIssues.map { ServiceDiagnostic(area: .interfaceAlert, message: $0) }
+                + applicationAlertIssues.map { ServiceDiagnostic(area: .applicationAlert, message: $0) }
+                + (alertAttributionMessage.isEmpty ? [] : [ServiceDiagnostic(area: .attribution, message: alertAttributionMessage)])
+                + readErrors.map { ServiceDiagnostic(area: .storage, message: $0) })
     }
 
     private func categorySnapshot(_ category: TrafficCategory, day: String,
                                   path: NetworkObservation, now: Date) async throws -> TrafficCategorySnapshot {
-        let apps = try await store.snapshot(day: day, category: category)
-        let observed = try await store.hasApplicationUsage(day: day, category: category)
-        let policy = try await store.trafficAlertPolicy(category: category)
-        let events = try await store.trafficAlertEvents(day: day, category: category).map { $0.summaryOnly() }
+        var apps: [ApplicationSnapshot] = []
+        var observed = false
+        var applicationError: String?
+        do {
+            apps = try await store.snapshot(day: day, category: category)
+            observed = try await store.hasApplicationUsage(day: day, category: category)
+        } catch { applicationError = "应用记录读取失败：\(error.localizedDescription)" }
+        var policy = TrafficAlertPolicy.disabled
+        var events: [TrafficAlertEvent] = []
+        var trafficAlertError: String?
+        do {
+            policy = try await store.trafficAlertPolicy(category: category)
+            events = try await store.trafficAlertSummaries(day: day, category: category)
+        } catch { trafficAlertError = "预警记录或配置读取失败：\(error.localizedDescription)" }
         let usage = try await store.interfaceUsage(day: day, category: category)
         let minutes = try await store.interfaceUsageMinutes(day: day, category: category)
         var breakdown: ClashUsageBreakdown?
@@ -89,7 +107,8 @@ extension AgentRuntime {
             mihomoProxy: mihomoAccumulator.snapshot(category: category, day: day,
                 status: mihomoProxy.status, message: mihomoProxy.message), clashBreakdown: breakdown,
             clashSourceError: sourceError, clashSourceObservations: sourceObservations,
-            reconciledTraffic: reconciledResult.0, reconciledTrafficError: reconciledResult.1)
+            reconciledTraffic: reconciledResult.0, reconciledTrafficError: reconciledResult.1,
+            applicationError: applicationError, trafficAlertError: trafficAlertError)
     }
 
     private func currentDaySample(_ date: Date?, day: String) -> Date? {

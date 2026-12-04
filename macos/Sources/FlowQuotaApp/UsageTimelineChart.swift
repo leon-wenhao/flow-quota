@@ -16,7 +16,9 @@ struct UsageTimelineChart: View {
                 RectangleMark(xStart: .value("开始", edge(slot, direction: segment.direction, trailing: false)),
                     xEnd: .value("结束", edge(slot, direction: segment.direction, trailing: true)),
                     yStart: .value("字节", Double(segment.lower)), yEnd: .value("字节", Double(segment.upper)))
-                    .foregroundStyle(color(segment.source.id))
+                    .foregroundStyle(isInterface
+                        ? (segment.direction == .upload ? UsageChartPalette.upload : UsageChartPalette.download)
+                        : color(segment.source.id))
                     .accessibilityLabel("\(time(slot.start))–\(time(slot.end))，\(segment.source.name)\(segment.direction.rawValue)")
                     .accessibilityValue("\(UsageFormatter.bytes(segment.bytes))，\(isInterface ? "接口总量" : "来源用量")")
             }
@@ -72,7 +74,6 @@ struct UsageTimelineChart: View {
                let date: Date = proxy.value(atX: location.x), let bytes: Double = proxy.value(atY: location.y),
                let selection = data.selection(at: date, bytes: bytes) {
                 let tooltip = UsageTimelineTooltip(selection: selection,
-                    sourceIDs: (processes ?? data).sources.map(\.id),
                     processSelection: processes?.selection(at: date, bytes: bytes),
                     isInterface: isInterface)
                 let tooltipSize = CGSize(width: min(UsageTimelineTooltip.width, max(0, size.width - 8)), height: tooltip.height)
@@ -94,7 +95,7 @@ struct UsageTimelineChart: View {
     private func center(_ slot: UsageTimeSlot, direction: UsageDirection) -> Date {
         slot.start.addingTimeInterval(slot.end.timeIntervalSince(slot.start) * (direction == .upload ? 0.26 : 0.74))
     }
-    private func color(_ id: String) -> Color { UsageChartPalette.color(id, sources: data.sources.map(\.id)) }
+    private func color(_ id: String) -> Color { UsageChartPalette.color(id) }
     private func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
     private func axisBytes(_ value: Double) -> String {
         guard value.isFinite, value >= 0, value < Double(Int64.max) else { return "—" }

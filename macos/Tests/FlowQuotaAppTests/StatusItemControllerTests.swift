@@ -114,7 +114,7 @@ struct StatusItemControllerTests {
         controller.togglePanel(relativeTo: anchor)
         let panel = try #require(controller.panel)
         #expect(panel.isShown)
-        #expect(panel.behavior == .transient)
+        #expect(panel.behavior == .applicationDefined)
         #expect(panel.contentSize.width == 360)
         #expect(panel.contentSize.height <= 680)
         controller.togglePanel(relativeTo: anchor)
@@ -123,4 +123,143 @@ struct StatusItemControllerTests {
         #expect(controller.panel === panel)
         #expect(panel.isShown)
     }
+
+    @Test func outsideClicksDismissAndStillReachTheirTarget() async throws {
+        let client = FakeAgentClient(monitoring: .collecting)
+        let state = AppState(client: client, scheduler: FakeReminderScheduler())
+        let controller = StatusItemController(state: state, openPreferences: { _ in },
+            openApplication: { _ in }, checkForUpdates: {}, quit: {})
+        defer { controller.stop() }
+        let window = makePanelTestWindow()
+        defer { window.close() }
+        let target = PanelClickTarget(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
+        window.contentView = target
+        let anchor = NSView(frame: NSRect(x: 0, y: 0, width: 50, height: 30))
+        target.addSubview(anchor)
+        window.makeKeyAndOrderFront(nil)
+        for type in [NSEvent.EventType.leftMouseDown, .rightMouseDown, .otherMouseDown] {
+            controller.togglePanel(relativeTo: anchor)
+            #expect(controller.panel?.isShown == true)
+            // Same app and same anchor window, but outside the status button.
+            NSApplication.shared.sendEvent(try panelClick(type, window: window, point: NSPoint(x: 150, y: 15)))
+            await settlePanelDismissal()
+            #expect(controller.panel?.isShown == false)
+        }
+        #expect(target.clicks == 3)
+        #expect(client.enabledCount == 0 && client.stoppedCount == 0)
+    }
+
+    @Test func panelAndChildClicksStayOpenAndAnchorStillToggles() throws {
+        let controller = StatusItemController(
+            state: AppState(client: FakeAgentClient(monitoring: .paused), scheduler: FakeReminderScheduler()),
+            openPreferences: { _ in }, openApplication: { _ in }, checkForUpdates: {}, quit: {})
+        defer { controller.stop() }
+        let window = makePanelTestWindow()
+        defer { window.close() }
+        let anchor = try #require(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        controller.togglePanel(relativeTo: anchor)
+        let panelWindow = try #require(controller.panel?.contentViewController?.view.window)
+        controller.dismissPanelForOutsideClick(try panelClick(.leftMouseDown, window: panelWindow))
+        #expect(controller.panel?.isShown == true)
+        let child = makePanelTestWindow()
+        defer { panelWindow.removeChildWindow(child); child.close() }
+        panelWindow.addChildWindow(child, ordered: .above)
+        controller.dismissPanelForOutsideClick(try panelClick(.rightMouseDown, window: child))
+        #expect(controller.panel?.isShown == true)
+        controller.dismissPanelForOutsideClick(try panelClick(.leftMouseDown, window: window))
+        #expect(controller.panel?.isShown == true)
+        controller.togglePanel(relativeTo: anchor)
+        #expect(controller.panel?.isShown == false)
+    }
+
+    @Test func deactivationClosesPanelAndReopeningRestoresDismissal() async throws {
+        let client = FakeAgentClient(monitoring: .collecting)
+        let controller = StatusItemController(
+            state: AppState(client: client, scheduler: FakeReminderScheduler()),
+            openPreferences: { _ in }, openApplication: { _ in }, checkForUpdates: {}, quit: {})
+        defer { controller.stop() }
+        let window = makePanelTestWindow()
+        defer { window.close() }
+        let anchor = try #require(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        for _ in 0..<2 {
+            controller.togglePanel(relativeTo: anchor)
+            #expect(controller.panel?.isShown == true)
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification,
+                                            object: NSApplication.shared)
+            await settlePanelDismissal()
+            #expect(controller.panel?.isShown == false)
+        }
+        #expect(client.enabledCount == 0 && client.stoppedCount == 0)
+    }
+
+    @Test func windowlessInsideClicksDoNotDismissThePanel() throws {
+        let controller = StatusItemController(
+            state: AppState(client: FakeAgentClient(monitoring: .paused), scheduler: FakeReminderScheduler()),
+            openPreferences: { _ in }, openApplication: { _ in }, checkForUpdates: {}, quit: {})
+        defer { controller.stop() }
+        let window = makePanelTestWindow()
+        defer { window.close() }
+        let anchor = try #require(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        controller.togglePanel(relativeTo: anchor)
+        let panelWindow = try #require(controller.panel?.contentViewController?.view.window)
+        let screenPoint = NSPoint(x: panelWindow.frame.midX, y: panelWindow.frame.midY)
+        let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: screenPoint,
+            modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1))
+        #expect(event.window == nil)
+        controller.dismissPanelForOutsideClick(event)
+        #expect(controller.panel?.isShown == true)
+    }
+
+    @Test func queuedOutsideClickCannotCloseAReopenedPanel() async throws {
+        let controller = StatusItemController(
+            state: AppState(client: FakeAgentClient(monitoring: .paused), scheduler: FakeReminderScheduler()),
+            openPreferences: { _ in }, openApplication: { _ in }, checkForUpdates: {}, quit: {})
+        defer { controller.stop() }
+        let window = makePanelTestWindow()
+        defer { window.close() }
+        let anchor = try #require(window.contentView)
+        window.makeKeyAndOrderFront(nil)
+        controller.togglePanel(relativeTo: anchor)
+        let outside = try #require(NSEvent.mouseEvent(with: .leftMouseDown,
+            location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        controller.dismissPanelForOutsideClick(outside)
+        controller.togglePanel(relativeTo: anchor)
+        controller.togglePanel(relativeTo: anchor)
+        await settlePanelDismissal()
+        #expect(controller.panel?.isShown == true)
+    }
+
+    private func settlePanelDismissal() async {
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func makePanelTestWindow() -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 200, height: 60),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    private func panelClick(_ type: NSEvent.EventType, window: NSWindow,
+                            point: NSPoint = NSPoint(x: 10, y: 10)) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 0))
+    }
+
+}
+
+
+@MainActor private final class PanelClickTarget: NSView {
+    var clicks = 0
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { clicks += 1 }
+    override func rightMouseDown(with event: NSEvent) { clicks += 1 }
+    override func otherMouseDown(with event: NSEvent) { clicks += 1 }
 }

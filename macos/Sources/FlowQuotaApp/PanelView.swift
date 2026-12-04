@@ -17,47 +17,63 @@ struct PanelView: View {
                 FlowQuotaAppIcon().frame(width: 28, height: 28)
                 Text("Flow Quota").font(.headline)
                 Spacer()
-                Button { state.refreshOnce() } label: {
-                    ZStack {
-                        if state.refreshing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "arrow.clockwise") }
+                if state.connected {
+                    Button { state.refreshOnce() } label: {
+                        ZStack {
+                            if state.manualRefreshing { ProgressView().controlSize(.small) }
+                            else { Image(systemName: "arrow.clockwise") }
+                        }
+                        .frame(width: 20, height: 20)
                     }
-                    .frame(width: 20, height: 20)
+                    .buttonStyle(FlowQuotaIconButtonStyle()).disabled(state.busy || state.manualRefreshing)
+                    .accessibilityLabel("刷新服务状态").help("刷新服务状态")
                 }
-                .buttonStyle(FlowQuotaIconButtonStyle()).disabled(state.busy || state.refreshing)
-                .accessibilityLabel("刷新服务状态").help("刷新服务状态")
                 Button { openPreferences(.general) } label: { Image(systemName: "gearshape") }
                     .buttonStyle(FlowQuotaIconButtonStyle(emphasized: true)).accessibilityLabel("偏好设置").help("偏好设置")
             }
             .padding(16)
-            TrafficCategorySelection(state: state)
-                .padding(.horizontal, 16).padding(.bottom, 12)
+            if state.connected {
+                TrafficCategorySelection(state: state)
+                    .padding(.horizontal, 16).padding(.bottom, 12)
+            }
             OverviewView(state: state, openPreferences: openPreferences, openApplication: openApplication)
                 .padding(.horizontal, 16).padding(.bottom, 12)
             Divider()
-            VStack(spacing: 8) {
-                Button {
-                    if state.updater.availableVersion != nil { openPreferences(.general) }
-                    else { openPreferences(hasReadLocalSetup ? .applications : .help) }
-                } label: {
-                    Label(state.updater.availableVersion == nil ? "偏好设置" : "有新版本，查看更新",
-                          systemImage: state.updater.availableVersion == nil ? "slider.horizontal.3" : "arrow.down.circle")
-                        .frame(maxWidth: .infinity)
+            let feedback = ServiceFeedbackPresentation(state: state)
+            VStack(spacing: 6) {
+                if state.updater.availableVersion != nil {
+                    Button { openPreferences(.about) } label: {
+                        Label("有新版本，查看更新", systemImage: "arrow.down.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .settingsAction(prominent: true)
                 }
-                .settingsAction()
-                HStack(spacing: 8) {
+                if feedback.working || feedback.hasError {
                     ServiceFeedback(state: state)
-                    Button("退出并停止采集") { state.requestQuit() }
+                }
+                HStack(spacing: 10) {
+                    if state.connected {
+                        Button { openPreferences(.applications) } label: {
+                            Label("应用用量", systemImage: "square.grid.2x2")
+                        }
+                        .flowQuotaTextAction().controlSize(.small)
+                        Button { openPreferences(.charts) } label: {
+                            Label("用量图表", systemImage: "chart.pie")
+                        }
+                        .flowQuotaTextAction().controlSize(.small)
+                    }
+                    Spacer()
+                    Button(state.connected ? "退出并停止监控" : "退出") { state.requestQuit() }
                         .flowQuotaTextAction().controlSize(.small).foregroundStyle(.secondary)
                         .fixedSize().disabled(state.busy)
                 }
-                .frame(height: 24)
+                .frame(height: 22)
             }
-            .padding(12)
+            .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .frame(width: 360)
         .background(.regularMaterial, in: Rectangle())
-        .overlay(Rectangle().strokeBorder(FlowQuotaTheme.border))
+        .overlay(Rectangle().strokeBorder(FlowQuotaTheme.border).allowsHitTesting(false))
         .onAppear {
             guard !hasShownInstallationGuide, !InstallationLocation.isInApplications else { return }
             hasShownInstallationGuide = true

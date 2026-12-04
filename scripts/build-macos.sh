@@ -63,11 +63,11 @@ fi
 
 SCRATCH="$ROOT/.artifacts/swift-$ARCH"
 xcrun swift build "${PACKAGE_OPTIONS[@]}" --scratch-path "$SCRATCH" \
-    --disable-sandbox --configuration "$CONFIG" --arch "$ARCH" --product FlowQuota
+    --disable-sandbox --disable-automatic-resolution --configuration "$CONFIG" --arch "$ARCH" --product FlowQuota
 xcrun swift build "${PACKAGE_OPTIONS[@]}" --scratch-path "$SCRATCH" \
-    --disable-sandbox --configuration "$CONFIG" --arch "$ARCH" --product FlowQuotaAgent
+    --disable-sandbox --disable-automatic-resolution --configuration "$CONFIG" --arch "$ARCH" --product FlowQuotaAgent
 BIN="$(xcrun swift build "${PACKAGE_OPTIONS[@]}" --scratch-path "$SCRATCH" \
-    --disable-sandbox --configuration "$CONFIG" --arch "$ARCH" --show-bin-path)"
+    --disable-sandbox --disable-automatic-resolution --configuration "$CONFIG" --arch "$ARCH" --show-bin-path)"
 APP="$ROOT/.artifacts/$ARCH/Flow Quota.app"
 # Recreate only this generated app; stale embedded files must not survive rebuilds.
 rm -rf "$APP"

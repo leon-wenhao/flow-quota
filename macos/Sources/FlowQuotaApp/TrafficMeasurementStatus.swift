@@ -1,31 +1,54 @@
 import FlowQuotaCore
 import SwiftUI
 
-/// A discrepancy is visible evidence, never an invented app identity or billable row.
+/// Compact, scannable discrepancy indicator with full explanation on hover.
 struct TrafficMeasurementStatus: View {
+    let title: String
     let total: Int64?
     let processes: Int64?
-
-    var body: some View {
-        Text(message).font(.caption).foregroundStyle(comparison == .equal ? Color.secondary : .orange)
-            .fixedSize(horizontal: false, vertical: true)
-    }
 
     private var comparison: TrafficMeasurementComparison {
         TrafficMeasurementComparison(total: total, sources: processes)
     }
 
-    private var message: String {
+    private var valueText: String {
         switch comparison {
-        case .unavailable:
-            total == nil ? "接口总量未知；已观测进程记录仍保留，不能代替总量。"
-                : "总量已记录，但应用来源暂不可用；全部用量保留，来源待确认。"
-        case .equal:
-            "接口与进程观测数值一致；来源仍可能重叠，不能据此证明逐字节对应。"
-        case .unexplained(let bytes):
-            "未识别／计量差额：\(UsageFormatter.bytes(bytes))。已包含在总量内；可能包含未识别来源、采样时间差及协议开销，不能认定为某个应用的用量。"
-        case .overlapping(let bytes):
-            "进程观测合计比接口总量多 \(UsageFormatter.bytes(bytes))，存在重复观测或时段差异；保留全部记录，不重复计入 Mac 总量。"
+        case .unavailable: return "—"
+        case .equal: return "已对齐"
+        case .unexplained(let bytes): return "未归属 \(UsageFormatter.bytes(bytes))"
+        case .overlapping(let bytes): return "重叠 +\(UsageFormatter.bytes(bytes))"
         }
+    }
+
+    private var tint: Color {
+        switch comparison {
+        case .equal, .unavailable: return .secondary
+        case .unexplained, .overlapping: return .orange
+        }
+    }
+
+    private var helpText: String {
+        switch comparison {
+        case .unavailable: return "暂无足够的接口或进程数据进行对比。"
+        case .equal: return "总流量与各进程统计之和一致。"
+        case .unexplained(let bytes): return "有 \(UsageFormatter.bytes(bytes)) 未能对应到具体应用（如系统后台、短连接或协议开销），已包含在总流量中。"
+        case .overlapping(let bytes): return "进程统计合计比总流量多 \(UsageFormatter.bytes(bytes))（多为代理转发重复计数），不会重复计入总流量。"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(valueText)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(tint)
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(tint.opacity(0.08), in: Capsule())
+        .help(helpText)
     }
 }

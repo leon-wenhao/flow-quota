@@ -31,10 +31,23 @@ trap restore_startup_environment EXIT
 
 echo "Repair evidence: $FQ_OUT"
 codesign --verify --deep --strict "$FQ_SOURCE"
-# Active collection requires a separate confirmed pause before replacement.
+# Gracefully stop any running installed UI and agent before replacing the bundle.
+FQ_UI_PIDS="$(pgrep -f '^/Applications/Flow Quota\.app/Contents/MacOS/FlowQuota( --window)?$' || true)"
+for FQ_PID in $FQ_UI_PIDS; do
+    kill -TERM "$FQ_PID" 2>/dev/null || true
+done
 if pgrep -x FlowQuotaAgent >/dev/null || pgrep -x nettop >/dev/null; then
-    echo 'An agent or sampler is running; stop collection before using this repair entry.' >&2
-    exit 1
+    echo 'Stopping running FlowQuotaAgent before replacement...'
+    launchctl bootout "$FQ_DOMAIN/local.flowquota.agent" 2>/dev/null || true
+    pkill -TERM -x FlowQuotaAgent 2>/dev/null || true
+    for FQ_CHECK in {1..50}; do
+        if ! pgrep -x FlowQuotaAgent >/dev/null && ! pgrep -x nettop >/dev/null; then break; fi
+        sleep 0.1
+    done
+    if pgrep -x FlowQuotaAgent >/dev/null || pgrep -x nettop >/dev/null; then
+        echo 'Agent or sampler did not exit in time; replacement stopped.' >&2
+        exit 1
+    fi
 fi
 launchctl print "$FQ_DOMAIN/local.flowquota.agent" > "$FQ_OUT/launchd-before.txt" 2>&1 || true
 if FQ_PREVIOUS_PAUSE="$(launchctl getenv FLOW_QUOTA_VERIFY_PAUSED 2>/dev/null)" && [[ -n "$FQ_PREVIOUS_PAUSE" ]]; then

@@ -8,6 +8,7 @@ struct UsageTimelineView: View {
     @State private var customStart = Calendar.current.startOfDay(for: Date())
     @State private var customEnd = UsageTimeRangePicker.minute(Date())
     @State private var result: ApplicationUsageTimeline?
+    @State private var presentation: ApplicationTimelinePresentation?
     @State private var loadError: String?
     @State private var initialDate = Date()
 
@@ -26,7 +27,7 @@ struct UsageTimelineView: View {
         let now = state.snapshot?.generatedAt ?? initialDate
         let dayStart = Calendar.current.startOfDay(for: Date())
         let query = query(now: now, dayStart: dayStart)
-        let data = result.flatMap { $0.query == query ? ApplicationTimelinePresentation.make($0) : nil }
+        let data = result?.query == query ? presentation : nil
         let meter = query.flatMap { MacTrafficTimeline.make(query: $0, minutes: state.categorySnapshot?.interfaceUsageMinutes) }
         VStack(alignment: .leading, spacing: 12) {
             // Keep the timeline and source charts readable in the normal preference-window viewport without changing their data.
@@ -45,10 +46,9 @@ struct UsageTimelineView: View {
                     chart(meter, processes: data)
                 } else {
                     message(!snapshotUsable ? "服务未连接或快照已过期，请刷新。" : query == nil
-                        ? "请选择当天有效时段。" : "接口分时记录未知；不会用应用合计代替。")
+                        ? "请选择当天有效时段。" : "此时段暂无接口流量记录。")
                 }
-                if let failure = state.clashSourceFailure { Text(failure).font(.caption).foregroundStyle(.orange) }
-                if let loadError { Text("应用明细读取失败：\(loadError)；接口总量仍独立展示。").font(.caption).foregroundStyle(.orange) }
+                if let loadError { Text("应用明细读取失败：\(loadError)").font(.caption).foregroundStyle(.orange) }
             }
             .zIndex(1)
             if snapshotUsable, let data, data.summary.totalBytes != nil {
@@ -60,15 +60,18 @@ struct UsageTimelineView: View {
             do {
                 let next = try await state.client.fetchApplicationTimeline(query)
                 try Task.checkCancellation()
-                guard next.query == query, ApplicationTimelinePresentation.make(next) != nil else {
+                guard next.query == query, let built = ApplicationTimelinePresentation.make(next) else {
                     throw PlatformError.malformedReply
                 }
                 result = next
+                presentation = built
                 loadError = nil
             } catch is CancellationError {
                 // Range/category changes invalidate the old reply without a layout reset.
             } catch {
                 guard !Task.isCancelled else { return }
+                result = nil
+                presentation = nil
                 loadError = error.localizedDescription
             }
         }
@@ -92,28 +95,39 @@ struct UsageTimelineView: View {
 
     private func chart(_ data: ApplicationTimelinePresentation, processes: ApplicationTimelinePresentation?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(UsageFormatter.bytes(data.summary.totalBytes)).font(.title2.bold()).monospacedDigit()
-                    Text("Mac 接口上传＋下载合计").font(.caption).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("所选时段 Mac 接口上传与下载总量")
-                .accessibilityValue(UsageFormatter.bytes(data.summary.totalBytes))
+            HStack(alignment: .center) {
+                Text(UsageFormatter.bytes(data.summary.totalBytes))
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .accessibilityLabel("所选时段 Mac 接口上传与下载总量")
+                    .accessibilityValue(UsageFormatter.bytes(data.summary.totalBytes))
                 Spacer()
-                VStack(alignment: .trailing, spacing: 3) {
-                    Text("\(time(data.summary.interval.start))–\(time(data.summary.interval.end)) · 每组 \(data.summary.bucketMinutes) 分钟")
-                    Text("每组左侧上传、右侧下载")
+                HStack(spacing: 12) {
+                    Text("\(time(data.summary.interval.start))–\(time(data.summary.interval.end))")
+                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Circle().fill(UsageChartPalette.upload).frame(width: 6, height: 6)
+                            Text("上传")
+                        }
+                        HStack(spacing: 4) {
+                            Circle().fill(UsageChartPalette.download).frame(width: 6, height: 6)
+                            Text("下载")
+                        }
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                    if let failure = state.clashSourceFailure {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .help(failure)
+                    }
                 }
-                .font(.caption).foregroundStyle(.secondary)
-                Image(systemName: "info.circle")
-                    .help("总量来自所选物理接口，包含全部有效观测字节，不因应用来源未知而减少。每组左侧上传、右侧下载；悬停查看总量及流量来源。Clash 来源与其他未识别保留内核全部用量，父项不重复列出；物理接口与应用观测仍可能存在时间与协议差异。空白未观测，圆点为观测零；采样间断不补量。")
-                    .accessibilityLabel("Mac 总流量统计说明")
             }
             if data.summary.totalBytes != nil {
                 UsageTimelineChart(data: data, processes: processes, isInterface: true, chartHeight: 180)
             } else {
-                message("此时段无接口观测，总量未知；应用明细仍单独保留。")
+                message("此时段暂无流量记录。")
             }
         }
     }

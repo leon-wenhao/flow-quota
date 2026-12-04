@@ -62,7 +62,7 @@ public struct ProcessIdentityResolver: Sendable {
         let bundle = app.flatMap(Bundle.init(url:))
         let display = bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
-            ?? root.deletingPathExtension().lastPathComponent
+            ?? (root.pathExtension == "app" ? root.deletingPathExtension().lastPathComponent : root.lastPathComponent)
         let name = display.isEmpty ? root.lastPathComponent : display
         return AppIdentity(key: ((app == nil ? "exec:" : "app:") + root.path).precomposedStringWithCanonicalMapping,
                            name: name.precomposedStringWithCanonicalMapping)

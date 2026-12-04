@@ -16,6 +16,8 @@ extension AgentRuntime {
         alertAttributionWindow.reset()
         clashAlertWindow.reset()
         alertAttributionMessage = ""
+        interfaceAlertIssues = []
+        applicationAlertIssues = []
         interfaceAlertMessage = "接口短时窗口已清空；等待连续采样。"
         applicationAlertMessage = "应用短时窗口已清空；等待连续采样。"
     }
@@ -33,6 +35,7 @@ extension AgentRuntime {
             guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
             interfaceAlertWindow.reset()
             interfaceAlertMessage = "接口预警配置读取失败：\(error.localizedDescription)"
+            interfaceAlertIssues = [interfaceAlertMessage]
             return
         }
         guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
@@ -40,6 +43,7 @@ extension AgentRuntime {
         let dailyMessage = await evaluateDailyInterfaceAlert(day: day, policy: policy,
             generation: generation, epoch: epoch, now: now, category: category)
         guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
+        var issues = dailyMessage.issues
         var burstMessage: String
         do {
             if let limit = policy.interfaceBurstBytes {
@@ -67,39 +71,48 @@ extension AgentRuntime {
         } catch {
             interfaceAlertWindow.reset()
             burstMessage = "接口短时预警未完成：\(error.localizedDescription)"
+            issues.append(burstMessage)
         }
         if let failure = await flushTrafficAlertWrites(kind: .interfaceBurst, generation: generation, epoch: epoch) {
             burstMessage += " 接口预警尚未保存，将重试：\(failure)"
+            issues.append("接口预警尚未保存：\(failure)")
         }
         guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
-        interfaceAlertMessage = dailyMessage + " " + burstMessage
+        interfaceAlertIssues = issues
+        interfaceAlertMessage = dailyMessage.message + " " + burstMessage
     }
 
     private func evaluateDailyInterfaceAlert(day: String, policy: TrafficAlertPolicy,
-                                              generation: UInt64, epoch: UInt64, now: Date, category: TrafficCategory) async -> String {
+                                              generation: UInt64, epoch: UInt64, now: Date, category: TrafficCategory) async -> (message: String, issues: [String]) {
         guard let limit = policy.dailyInterfaceBytes else {
             let failure = await flushTrafficAlertWrites(kind: .dailyInterface, generation: generation, epoch: epoch)
-            return "每日接口预警已关闭。" + (failure.map { " 已获得的预警尚未保存：" + $0 } ?? "")
+            return ("每日接口预警已关闭。" + (failure.map { " 已获得的预警尚未保存：" + $0 } ?? ""),
+                    failure.map { ["每日预警尚未保存：" + $0] } ?? [])
         }
+        var issues: [String] = []
         var message = "每日接口预警运行中。"
         do {
             let usage = try await store.interfaceUsage(day: day, category: category)
-            guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return message }
+            guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return (message, issues) }
             if let total = usage?.totalBytes, total >= limit {
                 let applications: TrafficAlertApplications
                 do { applications = try await store.dailyAlertApplications(day: day, category: category, observedAt: now) }
                 catch { applications = .unavailable("预警触发时应用归因读取失败：\(error.localizedDescription)") }
-                guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return message }
+                guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return (message, issues) }
                 try trafficAlertWrites.stage(TrafficAlertEvent(category: category, day: day, kind: .dailyInterface,
                     sourceName: "本机计量接口", observedBytes: total, thresholdBytes: limit,
                     windowSeconds: 0, observedSeconds: 0, policyVersion: policy.version, occurredAt: now,
                     applications: applications))
             }
-        } catch { message = "每日接口预警未完成：\(error.localizedDescription)" }
+        } catch {
+            message = "每日接口预警未完成：\(error.localizedDescription)"
+            issues.append(message)
+        }
         if let failure = await flushTrafficAlertWrites(kind: .dailyInterface, generation: generation, epoch: epoch) {
             message += " 每日预警尚未保存，将重试：\(failure)"
+            issues.append("每日预警尚未保存：\(failure)")
         }
-        return message
+        return (message, issues)
     }
 
     private func applicationAlertEvidence(key: String, usage: WindowUsage, uptime: UInt64,
@@ -129,6 +142,7 @@ extension AgentRuntime {
             alertAttributionWindow.reset()
             clashAlertWindow.reset()
             applicationAlertMessage = "应用预警配置读取失败：\(error.localizedDescription)"
+            applicationAlertIssues = [applicationAlertMessage]
             return
         }
         guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
@@ -147,9 +161,12 @@ extension AgentRuntime {
         guard let limit = policy.applicationBurstBytes else {
             applicationAlertWindow.reset()
             let failure = await flushTrafficAlertWrites(kind: .applicationBurst, generation: generation, epoch: epoch)
+            guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
+            applicationAlertIssues = failure.map { ["应用预警尚未保存：" + $0] } ?? []
             applicationAlertMessage = "应用短时预警已关闭。" + (failure.map { " 已获得的预警尚未保存：" + $0 } ?? "")
             return
         }
+        var issues: [String] = []
         var message: String
         var consumed = false
         do {
@@ -187,11 +204,14 @@ extension AgentRuntime {
             // A metadata/queue write error must not
             // discard valid buckets, so their qualifying sources can retry next tick.
             message = "应用预警覆盖不完整：\(error.localizedDescription)"
+            issues.append(message)
         }
         if let failure = await flushTrafficAlertWrites(kind: .applicationBurst, generation: generation, epoch: epoch) {
             message += " 应用预警尚未保存，将重试：\(failure)"
+            issues.append("应用预警尚未保存：\(failure)")
         }
         guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
+        applicationAlertIssues = issues
         applicationAlertMessage = message
     }
 }

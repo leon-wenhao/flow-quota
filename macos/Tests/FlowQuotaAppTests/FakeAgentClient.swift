@@ -8,6 +8,11 @@ import Testing
 @MainActor final class FakeAgentClient: AgentServiceClient {
     var state: AgentSnapshot
     var fetchFails = false
+    var liveConnectionResult: LiveConnectionSnapshot?
+    var liveConnectionGate: CheckedContinuation<Void, Never>?
+    var holdLiveConnections = false
+    var liveConnectionRequests: [UUID] = []
+    var cancelledLiveConnectionRequests: [UUID] = []
     var saveFails = false
     var stopFails = false
     var holdStop = false
@@ -31,17 +36,26 @@ import Testing
 
     init(readiness: ProtectionReadiness = .notInstalled, date: Date = Date(),
          applications: [ApplicationSnapshot] = [], monitoring: MonitoringStatus = .unavailable,
-         sampledAt: Date? = nil, notifications: [ReminderNotification] = [], network: NetworkState = .unknown,
+         samplingEnabled: Bool? = nil, sampledAt: Date? = nil, notifications: [ReminderNotification] = [], network: NetworkState = .unknown,
          interfaceUsage: InterfaceUsage? = nil, interfaceSampledAt: Date? = nil,
          interfaceMessage: String = "接口总量尚未就绪。") {
         state = AgentSnapshot(generatedAt: date, network: network, readiness: readiness,
                               applications: applications, message: "Test service", monitoring: monitoring,
-                              sampledAt: sampledAt, notifications: notifications,
+                              samplingEnabled: samplingEnabled, sampledAt: sampledAt, notifications: notifications,
                               interfaceUsage: interfaceUsage, interfaceSampledAt: interfaceSampledAt,
                               interfaceMessage: interfaceMessage)
     }
     func enableAgent() async throws { enabledCount += 1 }
     func repairDevelopmentAgent() async throws {}
+    func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot {
+        liveConnectionRequests.append(id)
+        if holdLiveConnections { await withCheckedContinuation { liveConnectionGate = $0 } }
+        guard let liveConnectionResult else { throw PlatformError.unavailable("test live read failure") }
+        return liveConnectionResult
+    }
+
+    func cancelLiveConnections(id: UUID) async throws { cancelledLiveConnectionRequests.append(id) }
+
     func fetchSnapshot() async throws -> AgentSnapshot {
         fetchCount += 1
         if fetchFails { throw PlatformError.unavailable("test connection failure") }

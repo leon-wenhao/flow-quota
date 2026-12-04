@@ -13,17 +13,31 @@ final class AppState {
     private(set) var snapshot: AgentSnapshot?
     private(set) var connected = false
     private(set) var refreshing = false
+    private(set) var manualRefreshing = false
     private(set) var snapshotExpired = true
     private(set) var operation: String?
     private(set) var errorMessage: String?
     private(set) var connectionError: String?
-    private(set) var notice: String?
+    private(set) var notice: String? {
+        didSet { scheduleNoticeClear() }
+    }
     private(set) var quitRequested = false
     let updater = AppUpdater()
     @ObservationIgnored let client: any AgentServiceClient
     @ObservationIgnored private var actionTask: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
+    @ObservationIgnored private var noticeClearTask: Task<Void, Never>?
+
+    private func scheduleNoticeClear() {
+        noticeClearTask?.cancel()
+        guard let current = notice else { return }
+        noticeClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self, self.notice == current else { return }
+            self.notice = nil
+        }
+    }
 
     init(client: any AgentServiceClient = AgentClient(),
          scheduler: any ReminderNotificationScheduling = SystemReminderScheduler()) {
@@ -35,7 +49,8 @@ final class AppState {
     var busy: Bool { operation != nil || updater.installing || updater.recovering }
     var currentVersionText: String { updater.currentVersion }
     var canConfigureNetwork: Bool { connected && snapshotIsCurrent && !busy && !quitRequested }
-    var canEdit: Bool { canConfigureNetwork && (selectedTrafficCategory == .metered || categorySnapshot != nil) }
+    var canEdit: Bool { categorySnapshot?.applicationError == nil && canConfigureNetwork && (selectedTrafficCategory == .metered || categorySnapshot != nil) }
+    var canEditTrafficAlerts: Bool { canConfigureNetwork && categoryPolicy != nil }
     var snapshotIsCurrent: Bool {
         guard let snapshot, !snapshotExpired else { return false }
         let age = Date().timeIntervalSince(snapshot.generatedAt)
@@ -131,7 +146,11 @@ final class AppState {
 
     func refreshOnce() {
         guard !busy, !refreshing else { return }
-        Task { await refresh() }
+        manualRefreshing = true
+        Task {
+            defer { manualRefreshing = false }
+            await refresh()
+        }
     }
 
     func enableAgent() {

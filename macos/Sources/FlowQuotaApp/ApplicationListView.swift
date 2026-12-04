@@ -5,53 +5,141 @@ struct ApplicationListView: View {
     let state: AppState
     let edit: (ApplicationSnapshot) -> Void
     @State private var order = ApplicationListOrder()
+    @State private var searchText = ""
+    @State private var showsDiagnosticPopover = false
+    @Environment(\.openLiveConnections) private var openConnections
+
+    private var diagnosticMessages: [String] {
+        [
+            state.categorySnapshot?.applicationError,
+            state.trafficBreakdownError.map { "来源核对失败：\($0)" },
+            state.clashSourceFailure
+        ].compactMap { $0 }
+    }
+
+    private func filteredItems(from allItems: [ApplicationUsageItem]) -> [ApplicationUsageItem] {
+        let ordered = order.ordered(allItems)
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return ordered }
+        return ordered.filter { item in
+            switch item {
+            case .application(let app, _):
+                return SystemProcessClassification(identity: app.identity).displayName.localizedCaseInsensitiveContains(keyword)
+                    || app.identity.key.localizedCaseInsensitiveContains(keyword)
+            case .applicationEvidence(let source):
+                return source.name.localizedCaseInsensitiveContains(keyword)
+            case .clash(let source, _):
+                return source.displayName.localizedCaseInsensitiveContains(keyword)
+            case .unidentified(let source):
+                return source.name.localizedCaseInsensitiveContains(keyword)
+            }
+        }
+    }
 
     var body: some View {
+        let allItems = state.applicationUsageItems
+        let visibleItems = filteredItems(from: allItems)
         VStack(spacing: 0) {
-            HStack {
-                Text("应用用量").font(.headline)
-                Text("\(state.applicationUsageItems.count)").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text("应用用量").flowQuotaPageTitle()
+                Text("\(allItems.count)")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                if !diagnosticMessages.isEmpty {
+                    Button { showsDiagnosticPopover = true } label: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                    .help("查看采集或来源提示")
+                    .popover(isPresented: $showsDiagnosticPopover) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("采集与来源提示").font(.headline)
+                            ForEach(diagnosticMessages, id: \.self) { message in
+                                Text(message).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let notice = state.trafficBreakdownNotice {
+                                Text(notice).font(.caption2).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(14)
+                        .frame(width: 320, alignment: .leading)
+                    }
+                }
                 Spacer()
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("搜索应用或域名", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.caption)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(width: 170, height: 26)
+                .background(FlowQuotaTheme.inputFill.opacity(0.82), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
+                )
+                Button("实时连接", systemImage: "point.3.connected.trianglepath.dotted") {
+                    openConnections?()
+                }
+                .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
+                .disabled(openConnections == nil)
+                .help("查看当前正在联网的进程与域名")
                 Button("按用量排序", systemImage: "arrow.down") { order.sortByUsage(state.applicationUsageItems) }
                     .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
                     .help("按当前用量重新排序；后台刷新保留应用位置")
             }
-            .padding(.bottom, 6)
-            if let failure = state.clashSourceFailure {
-                Text(failure).font(.caption2).foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-            }
-            if let error = state.trafficBreakdownError {
-                Text("来源核对失败：\(error)").font(.caption2).foregroundStyle(.orange)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-            } else if let notice = state.trafficBreakdownNotice {
-                Text(notice).font(.caption2).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-            }
+            .padding(.bottom, 12)
             DailyTrafficOverview(state: state)
-            Divider()
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if state.applicationUsageItems.isEmpty {
+                    if visibleItems.isEmpty {
                         ContentUnavailableView {
-                            Label("暂无应用", systemImage: "app.dashed")
+                            Label(searchText.isEmpty ? "暂无应用用量" : "无匹配结果",
+                                  systemImage: searchText.isEmpty ? "app.dashed" : "magnifyingglass")
                         } description: {
-                            Text("首次有效采样前，用量显示为未知。")
+                            Text(searchText.isEmpty ? "开始采集并产生流量后，将在此显示各应用消耗。" : "换个关键词试试。")
                         }
+                        .padding(.top, 40)
                     }
-                    ForEach(order.ordered(state.applicationUsageItems)) { item in
+                    ForEach(visibleItems) { item in
                         switch item {
-                        case .application(let application, let usage):
-                            ApplicationRow(application: application, usage: usage, thresholdUsage: state.knownUsage(application)) { edit(application) }
+                        case .application(let application, let details):
+                            ApplicationRow(
+                                application: application,
+                                details: details,
+                                totalInterfaceBytes: state.totalUsage,
+                                thresholdUsage: state.knownUsage(application)
+                            ) { edit(application) }
+                        case .applicationEvidence(let source):
+                            ApplicationEvidenceRow(source: source, totalInterfaceBytes: state.totalUsage)
                         case .clash(let source, let usage):
-                            ClashSourceRow(source: source, usage: usage,
-                                status: state.categoryMihomoProxy?.status ?? .unavailable)
+                            ClashSourceRow(
+                                source: source,
+                                usage: usage,
+                                totalInterfaceBytes: state.totalUsage,
+                                status: state.categoryMihomoProxy?.status ?? .unavailable
+                            )
                         case .unidentified(let source):
-                            UnidentifiedTrafficRow(source: source)
+                            UnidentifiedTrafficRow(source: source, totalInterfaceBytes: state.totalUsage)
                         }
-                        Divider()
+                        Divider().opacity(0.6)
                     }
-
                 }
             }
             .accessibilityLabel("应用用量列表")

@@ -5,8 +5,8 @@ import SwiftUI
 struct UsageSourceBarChart: View {
     let data: ApplicationTimelinePresentation
 
-    private let uploadColor = UsageChartPalette.colors[0]
-    private let downloadColor = UsageChartPalette.colors[1]
+    private let uploadColor = UsageChartPalette.upload
+    private let downloadColor = UsageChartPalette.download
     private let sourceColumnWidth: CGFloat = 142
     private let totalColumnWidth: CGFloat = 72
 
@@ -39,7 +39,7 @@ struct UsageSourceBarChart: View {
                     .frame(maxWidth: .infinity, minHeight: 72, alignment: .center)
             } else {
                 HStack(spacing: 8) {
-                    Text("来源").frame(width: sourceColumnWidth, alignment: .leading)
+                    Text("来源 · 色点对应饼图").frame(width: sourceColumnWidth, alignment: .leading)
                     Text(UsageFormatter.bytes(maximumBytes)).frame(maxWidth: .infinity, alignment: .trailing)
                     Text("合计").frame(width: totalColumnWidth, alignment: .trailing)
                 }
@@ -53,7 +53,7 @@ struct UsageSourceBarChart: View {
                         }
                     }
                 }
-                .frame(maxHeight: 268)
+                .frame(height: min(268, CGFloat(sources.count) * 30 - 6))
                 .scrollIndicators(.automatic)
             }
 
@@ -86,25 +86,30 @@ struct UsageSourceBarChart: View {
     private func row(_ source: UsageApplicationSource) -> some View {
         let total = UsageFormatter.total([source.uploadedBytes, source.downloadedBytes]) ?? 0
         return HStack(spacing: 8) {
+            Circle().fill(UsageChartPalette.color(source.id)).frame(width: 7, height: 7)
             Text(source.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: sourceColumnWidth, alignment: .leading)
-                .help(source.id)
+                .help("\(source.name)\n\(source.id)")
 
-            GeometryReader { geometry in
-                let width = max(0, geometry.size.width)
-                let uploadWidth = width * CGFloat(Double(source.uploadedBytes) / Double(maximumBytes))
-                let downloadWidth = width * CGFloat(Double(source.downloadedBytes) / Double(maximumBytes))
-                HStack(spacing: 0) {
-                    Rectangle().fill(uploadColor).frame(width: uploadWidth)
-                    Rectangle().fill(downloadColor).frame(width: downloadWidth)
+            let totalRatio = min(1.0, max(0.0, Double(total) / Double(maximumBytes)))
+            let uploadRatio = min(1.0, max(0.0, Double(source.uploadedBytes) / Double(maximumBytes)))
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.08))
+                if totalRatio > 0 {
+                    Rectangle()
+                        .fill(downloadColor)
+                        .scaleEffect(x: totalRatio, y: 1, anchor: .leading)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .clipShape(Capsule())
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                if uploadRatio > 0 {
+                    Rectangle()
+                        .fill(uploadColor)
+                        .scaleEffect(x: uploadRatio, y: 1, anchor: .leading)
+                }
             }
             .frame(height: 12)
+            .clipShape(Capsule())
 
             Text(UsageFormatter.bytes(total))
                 .font(.caption)

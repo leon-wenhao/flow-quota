@@ -10,9 +10,13 @@ struct TrafficAlertHistoryView: View {
     @State private var showsStatus = false
 
     private var events: [TrafficAlertEvent] {
+        guard showAll else { return Array(state.categoryEvents.prefix(10)) }
         let currentDay = AppState.localDay()
-        let source = showAll && loadedDay == currentDay ? loaded : state.categoryEvents
-        return showAll ? source : Array(source.prefix(10))
+        var merged = Dictionary(uniqueKeysWithValues: (loadedDay == currentDay ? loaded : []).map { ($0.id, $0) })
+        for event in state.categoryEvents { merged[event.id] = event }
+        return merged.values.sorted {
+            $0.occurredAt == $1.occurredAt ? $0.id > $1.id : $0.occurredAt > $1.occurredAt
+        }
     }
 
     var body: some View {
@@ -30,7 +34,8 @@ struct TrafficAlertHistoryView: View {
                     .padding(12)
                     .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }
-                TrafficAlertHistoryTable(events: events, loadDetails: { try await state.loadTrafficAlertDetails($0) })
+                TrafficAlertHistoryTable(events: events, loadDetails: { try await state.loadTrafficAlertDetails($0) },
+                    unavailableReason: state.categorySnapshot?.trafficAlertError)
             }
         }
     }
@@ -39,15 +44,19 @@ struct TrafficAlertHistoryView: View {
         HStack(spacing: 12) {
             Text("预警记录").flowQuotaPageTitle()
             Spacer()
-            Button("状态与说明", systemImage: "info.circle") { showsStatus = true }
-                .settingsAction()
-                .popover(isPresented: $showsStatus) {
+            Button { showsStatus = true } label: {
+                Image(systemName: "info.circle")
+            }
+            .buttonStyle(FlowQuotaIconButtonStyle())
+            .accessibilityLabel("预警状态与说明")
+            .help("预警状态与说明")
+            .popover(isPresented: $showsStatus) {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("预警状态").font(.headline)
                         Text(state.connected && state.snapshotIsCurrent ? state.categoryAlertMessage
                              : "服务未连接或快照过期，当前预警状态无法确认。")
                             .font(.caption).textSelection(.enabled)
-                        Text("这里显示当前预警运行状态；下方表格保存今天已触发的记录。点击整条记录可查看完整来源和计量详情。")
+                        Text("这里显示当前预警运行状态；下方表格保存今天已触发的记录。点击整条记录可查看完整来源和流量诊断。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(16).frame(width: 320, alignment: .leading)
@@ -77,8 +86,7 @@ struct TrafficAlertHistoryView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 22)
-            .background(FlowQuotaTheme.cardFill.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            .flowQuotaCard(padding: 16)
     }
 
     private func loadAll() {

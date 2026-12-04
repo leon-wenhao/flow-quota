@@ -8,36 +8,35 @@ enum FlowQuotaTheme {
     static let inputFill = Color(nsColor: .textBackgroundColor)
     static let border = Color(nsColor: .separatorColor).opacity(0.55)
     static let muted = Color(nsColor: .secondaryLabelColor)
-    static let cardRadius: CGFloat = 14
-    static let controlRadius: CGFloat = 9
-    static let controlHeight: CGFloat = 36
+    static let cardRadius: CGFloat = 10
+    static let controlRadius: CGFloat = 7
+    static let controlHeight: CGFloat = 30
 }
 
 struct FlowQuotaCardModifier: ViewModifier {
-    var padding: CGFloat = 16
+    var padding: CGFloat = 14
     var prominent = false
 
     func body(content: Content) -> some View {
         content
             .padding(padding)
             .background(
-                prominent ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(FlowQuotaTheme.cardFill.opacity(0.72)),
+                prominent ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(FlowQuotaTheme.cardFill),
                 in: RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
                     .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
             )
-            .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
     }
 }
 
 struct FlowQuotaControlModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 10)
             .frame(minHeight: FlowQuotaTheme.controlHeight)
-            .background(FlowQuotaTheme.inputFill.opacity(0.82), in: RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous))
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous)
                     .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
@@ -150,8 +149,8 @@ struct FlowQuotaStepper: View {
             Text("\(value) \(suffix)")
                 .font(.subheadline.weight(.medium).monospacedDigit())
                 .frame(maxWidth: .infinity, alignment: .center)
-            Divider().frame(height: 20)
-            HStack(spacing: 2) {
+            Divider().frame(height: 16)
+            HStack(spacing: 0) {
                 stepperButton(systemName: "minus", enabled: value > range.lowerBound) {
                     value = max(range.lowerBound, value - 1)
                 }
@@ -159,10 +158,10 @@ struct FlowQuotaStepper: View {
                     value = min(range.upperBound, value + 1)
                 }
             }
-            .frame(width: 82)
+            .frame(width: 64)
         }
-        .frame(width: 284, height: FlowQuotaTheme.controlHeight)
-        .background(FlowQuotaTheme.inputFill.opacity(0.82), in: RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous))
+        .frame(width: 168, height: FlowQuotaTheme.controlHeight)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous)
                 .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
@@ -173,7 +172,7 @@ struct FlowQuotaStepper: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.caption.weight(.bold))
-                .frame(width: 30, height: 28)
+                .frame(width: 28, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(FlowQuotaRowButtonStyle())

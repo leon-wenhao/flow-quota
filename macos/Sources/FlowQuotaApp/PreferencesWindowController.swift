@@ -4,7 +4,7 @@ import SwiftUI
 
 /// One retained native window: closing it never stops the AppDelegate's polling.
 @MainActor
-final class PreferencesWindowController: NSWindowController {
+final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     let navigation = PreferencesNavigation()
     private let state: AppState
 
@@ -20,6 +20,15 @@ final class PreferencesWindowController: NSWindowController {
         navigation.application = application
     }
 
+    func showLiveConnections() {
+        show(.details)
+        navigation.showsLiveConnections = true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        navigation.showsLiveConnections = false
+    }
+
     func show(_ page: PreferencesNavigation.Page = .applications) {
         navigation.select(page)
         if window == nil {
@@ -28,10 +37,12 @@ final class PreferencesWindowController: NSWindowController {
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
             window.title = "Flow Quota 偏好设置"
+            window.delegate = self
             window.contentViewController = NSHostingController(
                 rootView: PreferencesWindowView(state: state, navigation: navigation))
             window.contentMinSize = NSSize(width: 820, height: 620)
             window.isReleasedWhenClosed = false
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.setFrameAutosaveName("FlowQuotaPreferences")
             if !window.setFrameUsingName("FlowQuotaPreferences") { window.center() }
             self.window = window

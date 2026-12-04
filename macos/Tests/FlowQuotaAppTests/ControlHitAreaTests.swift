@@ -9,7 +9,7 @@ struct ControlHitAreaTests {
     @Test(arguments: [2, 3], [false, true])
     func segmentedOptionsRespondOutsideTheirText(count: Int, disabled: Bool) async {
         let selection = Selection()
-        let titles = count == 2 ? ["热点／高成本", "普通网络"] : ["跟随系统", "浅色", "深色"]
+        let titles = count == 2 ? ["手机热点", "常规网络"] : ["跟随系统", "浅色", "深色"]
         let view = FlowQuotaSegmentedControl(options: Array(0..<count),
             selection: Binding(get: { selection.value }, set: { selection.value = $0 }),
             title: { titles[$0] }).disabled(disabled)
@@ -89,6 +89,29 @@ struct ControlHitAreaTests {
                 .buttonStyle(FlowQuotaRowButtonStyle())
             }
         }
+    }
+
+    @Test(arguments: [false, true])
+    func connectionDisclosureRespondsAcrossBlankRowAndHonorsDisabled(disabled: Bool) async {
+        let visible = Selection()
+        let view = LiveConnectionDisclosure(title: "Example Browser", subtitle: "2 条已返回连接",
+            totals: LiveConnectionTotals(rows: [])) {
+                Text("目标与原始连接明细")
+                    .onAppear { visible.value += 1 }
+                    .onDisappear { visible.value -= 1 }
+            }
+            .disabled(disabled)
+            .frame(maxHeight: .infinity, alignment: .top)
+        let fixture = await MouseFixture(view, size: NSSize(width: 700, height: 180))
+        defer { fixture.window.close() }
+        #expect(visible.value == 0)
+        // Between the left title and right total: the whole row must toggle.
+        fixture.click(NSPoint(x: 350, y: 20))
+        await fixture.settle()
+        #expect(visible.value == (disabled ? 0 : 1))
+        fixture.click(NSPoint(x: 350, y: 20))
+        await fixture.settle()
+        #expect(visible.value == 0)
     }
 
     @Observable final class Selection {

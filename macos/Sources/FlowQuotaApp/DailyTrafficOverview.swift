@@ -1,27 +1,77 @@
+import FlowQuotaCore
 import SwiftUI
 
-/// Always leads with the meter; losing app identities must never shrink this number.
+/// Clean modern summary card leading with the physical interface meter and upload/download split.
 struct DailyTrafficOverview: View {
     let state: AppState
 
+    private var uploadBytes: Int64? {
+        state.totalUsage.flatMap { _ in state.categoryInterfaceUsage?.uploadedBytes }
+    }
+
+    private var downloadBytes: Int64? {
+        state.totalUsage.flatMap { _ in state.categoryInterfaceUsage?.downloadedBytes }
+    }
+
+    private var uploadRatio: Double {
+        guard let up = uploadBytes, let down = downloadBytes, up + down > 0 else { return 0 }
+        return Double(up) / Double(up + down)
+    }
+
+    private var hasSplit: Bool {
+        guard let up = uploadBytes, let down = downloadBytes else { return false }
+        return up + down > 0
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("今日 Mac 总流量").font(.subheadline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("今日总流量 · \(state.selectedTrafficCategory.title)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(UsageFormatter.bytes(state.totalUsage))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                }
                 Spacer()
-                Text(UsageFormatter.bytes(state.totalUsage)).font(.title2.bold()).monospacedDigit()
+                HStack(spacing: 16) {
+                    directionMetric(title: "上传", bytes: uploadBytes, color: UsageChartPalette.upload)
+                    directionMetric(title: "下载", bytes: downloadBytes, color: UsageChartPalette.download)
+                }
             }
-            ForEach(UsageDirection.allCases) { direction in
-                let bytes = state.totalUsage.flatMap { _ in state.categoryInterfaceUsage }.map {
-                    direction.bytes(upload: $0.uploadedBytes, download: $0.downloadedBytes)
+            if hasSplit {
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(UsageChartPalette.download.opacity(0.88))
+                    if uploadRatio > 0 {
+                        Rectangle()
+                            .fill(UsageChartPalette.upload.opacity(0.9))
+                            .scaleEffect(x: max(0.02, uploadRatio), y: 1, anchor: .leading)
+                    }
                 }
-                HStack {
-                    Text(direction.rawValue).font(.caption.weight(.semibold))
-                    Spacer()
-                    Text(UsageFormatter.bytes(bytes)).font(.caption).monospacedDigit()
-                }
+                .frame(height: 6)
+                .clipShape(Capsule())
             }
         }
-        .padding(.vertical, 8)
+        .padding(14)
+        .background(FlowQuotaTheme.cardFill, in: RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
+                .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
+        )
+        .padding(.bottom, 12)
+    }
+
+    private func directionMetric(title: String, bytes: Int64?, color: Color) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(UsageFormatter.bytes(bytes))
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+        }
     }
 }

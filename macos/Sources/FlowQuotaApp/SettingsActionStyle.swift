@@ -29,7 +29,7 @@ struct FlowQuotaButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .opacity(configuration.isPressed ? 0.84 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .modifier(FlowQuotaInteractionFeedback())
+            .modifier(FlowQuotaInteractionFeedback(fillsOnHover: true))
     }
 
     private func background(_ configuration: Configuration) -> some ShapeStyle {
@@ -57,7 +57,7 @@ struct FlowQuotaIconButtonStyle: ButtonStyle {
             .contentShape(RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous))
             .opacity(configuration.isPressed ? 0.7 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .modifier(FlowQuotaInteractionFeedback())
+            .modifier(FlowQuotaInteractionFeedback(fillsOnHover: true))
     }
 }
 
@@ -82,24 +82,35 @@ struct FlowQuotaTextButtonStyle: ButtonStyle {
     }
 }
 
-/// Interaction feedback leaves the label's geometry unchanged during disable.
+/// Text and row actions change opacity only; filling their expanded hit area
+/// makes status/help text look selected. Bounded button surfaces opt into a neutral fill.
 struct FlowQuotaInteractionFeedback: ViewModifier {
+    var fillsOnHover = false
     @Environment(\.isEnabled) private var isEnabled
+    @State private var hovered = false
 
     func body(content: Content) -> some View {
         content
-            .opacity(isEnabled ? 1 : 0.42)
+            .background(
+                RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius, style: .continuous)
+                    .fill(Color.primary.opacity(isEnabled && hovered && fillsOnHover ? 0.055 : 0))
+                    .allowsHitTesting(false)
+            )
+            .onHover { hovered = $0 }
+            .opacity(isEnabled ? (hovered && !fillsOnHover ? 0.82 : 1) : 0.42)
     }
 }
 
-/// Row actions keep their existing spacing and full-row hit area.
+/// Row actions keep their existing spacing and full-row hit area, with subtle native hover fill.
 struct FlowQuotaRowButtonStyle: ButtonStyle {
+    var highlightOnHover = true
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(FlowQuotaTheme.accent.opacity(configuration.isPressed ? 0.08 : 0),
-                        in: RoundedRectangle(cornerRadius: FlowQuotaTheme.controlRadius))
-            .contentShape(Rectangle())
-            .modifier(FlowQuotaInteractionFeedback())
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .modifier(FlowQuotaInteractionFeedback(fillsOnHover: highlightOnHover))
     }
 }
 

@@ -8,7 +8,7 @@ struct MihomoAttributionAccumulationTests {
         .addingTimeInterval(3_600)
 
     private static func connection(_ id: String = "a", upload: Int64, download: Int64? = nil,
-                                   path: String = "/mihomo-regression/First", host: String = "youtube.com") -> [String: Any] {
+                                   path: String = "/mihomo-regression/First", host: String = "alpha.example") -> [String: Any] {
         ["id": id, "upload": upload, "download": download ?? upload * 2,
          "metadata": ["processPath": path, "host": host], "chains": []]
     }
@@ -49,7 +49,7 @@ struct MihomoAttributionAccumulationTests {
         #expect(closed.sources == earned.sources.map {
             MihomoProxySource(id: $0.id, displayName: $0.displayName, connectionCount: 0,
                 uploadedBytes: $0.uploadedBytes, downloadedBytes: $0.downloadedBytes,
-                appIdentity: $0.appIdentity, siteName: $0.siteName, viaClash: $0.viaClash)
+                appIdentity: $0.appIdentity, viaClash: $0.viaClash)
         })
         #expect(closed.activeConnectionCount == 0)
         let reopened = try harness.sample(200, at: 6, connections: [Self.connection("new", upload: 9_000)])
@@ -186,11 +186,12 @@ struct MihomoAttributionAccumulationTests {
     @Test(arguments: [true, false])
     func metadataIdentityChangesNeverAssignAnIntervalToItsNewOwner(changeProcess: Bool) throws {
         var harness = Harness()
-        _ = try harness.sample(100, at: 0)
-        let earned = try harness.sample(110, at: 2)
+        let initialPath = changeProcess ? "/mihomo-regression/First" : ""
+        _ = try harness.sample(100, at: 0, connections: [Self.connection(upload: 100, path: initialPath)])
+        let earned = try harness.sample(110, at: 2, connections: [Self.connection(upload: 110, path: initialPath)])
         let oldID = try #require(earned.sources.first?.id)
-        let path = changeProcess ? "/mihomo-regression/Second" : "/mihomo-regression/First"
-        let host = changeProcess ? "youtube.com" : "huya.com"
+        let path = changeProcess ? "/mihomo-regression/Second" : ""
+        let host = changeProcess ? "alpha.example" : "beta.example"
         let changed = try harness.sample(200, at: 4, connections: [Self.connection(upload: 200, path: path, host: host)])
         #expect(changed.totalBytes == 300)
         #expect(changed.sources.count == 2)
@@ -204,25 +205,25 @@ struct MihomoAttributionAccumulationTests {
 
     @Test func sourceCapacityIsVisibleBoundedAndIndependentForEachCategory() throws {
         var harness = Harness()
-        func connections(_ count: Int, bytes: Int64) -> [[String: Any]] {
-            (0..<count).map { Self.connection("id-\($0)", upload: bytes, path: "/mihomo-regression/source-\($0)") }
+        func connections(_ range: Range<Int>, bytes: Int64) -> [[String: Any]] {
+            range.map { Self.connection("id-\($0)", upload: bytes, path: "/mihomo-regression/source-\($0)") }
         }
-        let full = try harness.sample(1_000, at: 0, connections: connections(128, bytes: 100))
-        #expect(full.sources.count == 128)
-        #expect(!full.message.contains("128"))
-        let limited = try harness.sample(2_000, at: 2, connections: connections(129, bytes: 101))
-        #expect(limited.sources.count == 128)
-        #expect(limited.activeConnectionCount == 128)
-        #expect(limited.sources.allSatisfy { $0.uploadedBytes == 1 && $0.downloadedBytes == 2 })
+        let full = try harness.sample(1_000, at: 0, connections: connections(0..<512, bytes: 100))
+        #expect(full.sources.count == 512)
+        #expect(!full.message.contains("512"))
+        let limited = try harness.sample(2_000, at: 2,
+            connections: connections(0..<511, bytes: 101) + [Self.connection("id-512", upload: 101, path: "/mihomo-regression/source-512")])
+        #expect(limited.sources.count == 512)
+        #expect(limited.activeConnectionCount == 511)
         #expect(limited.totalBytes == 3_000)
-        #expect(limited.message.contains("128"))
+        #expect(limited.message.contains("512"))
         let closed = try harness.sample(3_000, at: 4, connections: [])
-        #expect(closed.sources.count == 128)
+        #expect(closed.sources.count == 512)
         #expect(closed.activeConnectionCount == 0)
-        #expect(closed.message.contains("128"))
-        let ordinary = try harness.sample(4_000, at: 6, category: .ordinary, connections: connections(128, bytes: 500))
-        #expect(ordinary.sources.count == 128)
-        #expect(!ordinary.message.contains("128"))
+        #expect(closed.message.contains("512"))
+        let ordinary = try harness.sample(4_000, at: 6, category: .ordinary, connections: connections(0..<512, bytes: 500))
+        #expect(ordinary.sources.count == 512)
+        #expect(!ordinary.message.contains("512"))
         #expect(ordinary.totalBytes == 0)
         #expect(try harness.snapshot().totalBytes == 6_000)
     }

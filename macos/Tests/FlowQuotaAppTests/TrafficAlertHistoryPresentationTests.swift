@@ -11,9 +11,8 @@ struct TrafficAlertHistoryPresentationTests {
     private let healthy = "每日接口预警运行中。 接口短时预警运行中；未知来源不影响接口提醒。 应用短时预警运行中；共享下载服务不推测原始请求方。"
 
     @Test func normalStatusDoesNotCompeteWithHistory() {
-        #expect(TrafficAlertDiagnostics.warning(in: healthy) == nil)
-        #expect(TrafficAlertDiagnostics.warning(in: "每日接口预警已关闭。 接口短时预警已关闭。 应用短时预警已关闭。") == nil)
-        #expect(TrafficAlertDiagnostics.warning(in: "接口短时窗口已清空；等待连续采样。 应用短时预警等待连续采样。") == nil)
+        #expect(TrafficAlertDiagnostics.warning(issues: [], legacyMessage: healthy) == nil)
+        #expect(TrafficAlertDiagnostics.warning(issues: nil, legacyMessage: healthy) == healthy)
     }
 
     @Test func readSamplingQueueAndCapacityFailuresAreNeverHidden() {
@@ -30,7 +29,7 @@ struct TrafficAlertHistoryPresentationTests {
             "应用采样失败；应用短时窗口已清空，接口预警独立运行。",
             "未来服务的新异常文本。"
         ] {
-            #expect(TrafficAlertDiagnostics.warning(in: healthy + " " + failure) == failure)
+            #expect(TrafficAlertDiagnostics.warning(issues: [ServiceDiagnostic(area: .storage, message: failure)], legacyMessage: healthy) == failure)
         }
     }
 
@@ -39,7 +38,8 @@ struct TrafficAlertHistoryPresentationTests {
         let state = AppState(client: client, scheduler: FakeReminderScheduler())
         client.state = AgentSnapshot(generatedAt: Date(), network: .expensive, readiness: .notInstalled,
             applications: [], message: "Fixture", monitoring: .collecting,
-            trafficAlertMessage: healthy + " 应用预警尚未保存，将重试：磁盘已满。")
+            trafficAlertMessage: healthy + " 应用预警尚未保存，将重试：磁盘已满。",
+            trafficAlertDiagnostics: [ServiceDiagnostic(area: .storage, message: "应用预警尚未保存，将重试：磁盘已满。")])
         await state.refresh()
         #expect(state.trafficAlertWarning == "应用预警尚未保存，将重试：磁盘已满。")
         state.selectedTrafficCategory = .ordinary

@@ -15,27 +15,27 @@ struct TrafficAlertSettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SettingsSection(title: "用量阈值") {
-                VStack(spacing: 14) {
-                    AlertThresholdInput(title: "接口每日总量", enabled: $draft.dailyEnabled, amount: $draft.dailyMB)
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsSection(title: "流量提醒阈值") {
+                VStack(spacing: 10) {
+                    AlertThresholdInput(title: "今日总流量上限", enabled: $draft.dailyEnabled, amount: $draft.dailyMB)
                     Divider()
-                    AlertThresholdInput(title: "接口短时用量", enabled: $draft.interfaceEnabled, amount: $draft.interfaceMB)
+                    AlertThresholdInput(title: "短时突发总流量", enabled: $draft.interfaceEnabled, amount: $draft.interfaceMB)
                     Divider()
-                    AlertThresholdInput(title: "应用／服务短时用量", enabled: $draft.applicationEnabled, amount: $draft.applicationMB)
+                    AlertThresholdInput(title: "单个应用短时突发", enabled: $draft.applicationEnabled, amount: $draft.applicationMB)
                 }
             }
-            SettingsSection(title: "短时规则") {
-                VStack(spacing: 14) {
-                    FlowQuotaStepper(title: "短时窗口", suffix: "分钟", value: $draft.windowMinutes,
+            SettingsSection(title: "突发检测规则") {
+                VStack(spacing: 10) {
+                    FlowQuotaStepper(title: "检测时间窗口", suffix: "分钟", value: $draft.windowMinutes,
                         range: 1...15, layout: .inline)
                     Divider()
-                    FlowQuotaStepper(title: "同来源提醒间隔", suffix: "分钟", value: $draft.cooldownMinutes,
+                    FlowQuotaStepper(title: "重复提醒冷却", suffix: "分钟", value: $draft.cooldownMinutes,
                         range: 1...1440, layout: .inline)
                 }
             }
             if draft.policy == nil {
-                Label("启用项须为正数并精确到整数 byte，且不能超出整数范围。", systemImage: "exclamationmark.circle")
+                Label("请输入大于 0 的有效数值。", systemImage: "exclamationmark.circle")
                     .font(.caption).foregroundStyle(.orange)
             }
             Button("保存预警", systemImage: "checkmark") {
@@ -43,10 +43,11 @@ struct TrafficAlertSettingsView: View {
                 state.saveTrafficAlertPolicy(policy, category: category, acknowledged: {})
             }
             .settingsAction(prominent: true)
-            .disabled(!state.canEdit || draft.policy == nil)
+            .keyboardShortcut("s", modifiers: .command)
+            .disabled(!state.canEditTrafficAlerts || draft.policy == nil)
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .disabled(!state.canEdit)
+        .disabled(!state.canEditTrafficAlerts)
         .onChange(of: policy.version) { _, _ in draft = TrafficAlertDraft(policy) }
     }
 }

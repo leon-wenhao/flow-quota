@@ -57,6 +57,9 @@ class ReleaseBundleTests(unittest.TestCase):
         self.names = ["FlowQuota-1.2.3-{}.dmg".format(arch) for arch in ("arm64", "x86_64")]
         for name in self.names:
             (self.output / name).write_bytes(("tiny DMG " + name).encode("ascii"))
+        self.notes = self.root / "reviewed-notes.md"
+        text = (SCRIPT.parents[1] / "docs/releases/0.1.13.md").read_text().replace("0.1.13", VERSION)
+        self.notes.write_text(text)
         self.prepare()
 
     @staticmethod
@@ -65,7 +68,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
     def prepare(self, **changes):
         args = dict(output=self.output, source_manifest=self.source, repo=REPO, source_commit="a" * 40,
-                    version=VERSION, build=BUILD)
+                    version=VERSION, build=BUILD, notes_path=self.notes)
         args.update(changes)
         return bundle.prepare_bundle(**args)
 
@@ -98,7 +101,7 @@ class ReleaseBundleTests(unittest.TestCase):
             })
         release = json.loads((self.output / "release-manifest.json").read_text())
         self.assertEqual(set(release), {"version", "build", "releaseURL", "minimumSystemVersion",
-                                        "assets", "signing", "notarized", "sourceCommit"})
+                                        "assets", "signing", "notarized", "sourceCommit", "notesSHA256"})
         self.assertEqual(release["signing"], "ad-hoc")
         self.assertIs(release["notarized"], False)
         public = "\n".join((self.output / name).read_text() for name in bundle.METADATA)
@@ -306,6 +309,16 @@ class ReleaseBundleTests(unittest.TestCase):
         path = self.output / "update-manifest.json"
         path.write_text(path.read_text().replace('"build": 18', '"build": 18, "build": 18'))
         self.reject()
+
+    def test_reviewed_notes_are_independent_of_validator_template(self):
+        text = "# 1.2.3\n\n## 更新摘要\n\n- 新版本的独立审核说明。\n"
+        self.notes.write_text(text)
+        self.prepare()
+        bundle.validate_bundle(self.output, REPO)
+        self.assertEqual((self.output / "RELEASE-NOTES.md").read_text(), text)
+        release = json.loads((self.output / "release-manifest.json").read_text())
+        self.assertEqual(release["notesSHA256"], hashlib.sha256(text.encode()).hexdigest())
+        self.assertIn("新版本的独立审核说明", bundle.sparkle_feed.description_from_notes(self.output / "RELEASE-NOTES.md"))
 
     def test_cli_rejects_invalid_signature_and_wrong_repository(self):
         # Public validation needs no private key. Zero signatures used by unit

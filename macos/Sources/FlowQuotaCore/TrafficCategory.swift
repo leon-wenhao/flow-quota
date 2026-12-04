@@ -8,8 +8,8 @@ public enum TrafficCategory: String, Codable, Sendable, CaseIterable, Identifiab
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .metered: "热点／高成本"
-        case .ordinary: "普通网络"
+        case .metered: "手机热点"
+        case .ordinary: "常规网络"
         }
     }
 }
@@ -29,6 +29,8 @@ extension NetworkState {
 public struct TrafficCategorySnapshot: Codable, Sendable {
     public let category: TrafficCategory
     public let applications: [ApplicationSnapshot]
+    public let applicationError: String?
+    public let trafficAlertError: String?
     public let applicationsAvailable: Bool
     public let sampledAt: Date?
     public let interfaceUsage: InterfaceUsage?
@@ -51,7 +53,9 @@ public struct TrafficCategorySnapshot: Codable, Sendable {
                 sampledAt: Date?, interfaceUsage: InterfaceUsage?, interfaceSampledAt: Date?,
                 interfaceMessage: String, trafficAlertPolicy: TrafficAlertPolicy,
                 trafficAlertEvents: [TrafficAlertEvent], interfaceUsageMinutes: [InterfaceUsageMinute]? = nil,
-                mihomoProxy: MihomoProxySnapshot? = nil, clashBreakdown: ClashUsageBreakdown? = nil, clashSourceError: String? = nil, clashSourceObservations: [ClashUsageSource]? = nil, reconciledTraffic: ReconciledTrafficBreakdown? = nil, reconciledTrafficError: String? = nil) {
+                mihomoProxy: MihomoProxySnapshot? = nil, clashBreakdown: ClashUsageBreakdown? = nil, clashSourceError: String? = nil, clashSourceObservations: [ClashUsageSource]? = nil, reconciledTraffic: ReconciledTrafficBreakdown? = nil, reconciledTrafficError: String? = nil, applicationError: String? = nil, trafficAlertError: String? = nil) {
+        self.applicationError = applicationError
+        self.trafficAlertError = trafficAlertError
         self.category = category
         self.applications = applications
         self.applicationsAvailable = applicationsAvailable
