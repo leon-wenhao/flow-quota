@@ -21,7 +21,7 @@ struct SettingsView: View {
                         .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
                 }
                 .padding(.vertical, 3)
-                    .help("菜单栏以 626M、1.2G 等紧凑形式显示今日接口总量；关闭后仅显示图标。悬停可查看完整信息。")
+                    .help("关闭后菜单栏仅显示图标")
                 Divider()
                 usageRefreshSetting
                 Divider()

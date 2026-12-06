@@ -150,7 +150,7 @@ struct OverviewView: View {
                         .background(statusDotColor.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help(state.showsHotspotControl ? "点击切换手动热点标记\n\(state.networkDetail)" : state.networkDetail)
+                    .help(state.showsHotspotControl ? "点击切换手动热点标记" : "当前连接自动归类为\(state.networkName)")
                     .popover(isPresented: $showsNetworkPopover, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack(spacing: 12) {

@@ -14,12 +14,12 @@ struct SamplingControl: View {
                 )) { Text("流量采集") }
                 .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
                 .disabled(!state.canChangeSampling)
-                .help("开启或暂停接口与应用采集；仅累计已观测流量，暂停不清空今日用量。")
+                .help("开启或暂停流量监控（暂停不清空今日用量）")
             } else {
                 Button("启动监控") { state.enableAgent() }
                     .settingsAction()
                     .disabled(state.busy || state.quitRequested)
-                    .help("采集状态未知；启动监控服务并以返回状态为准。")
+                    .help("启动后台监控服务")
             }
         }
     }

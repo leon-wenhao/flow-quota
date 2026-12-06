@@ -21,9 +21,9 @@ extension AppState {
         guard let usage = categoryInterfaceUsage else { return "今天暂无流量记录" }
         guard usage.day == Self.localDay() else { return "流量记录日期与今天不符" }
         guard usage.totalBytes != nil else { return "流量数据异常" }
-        if snapshot?.monitoring == .paused { return "监控已暂停，保留今日已统计流量" }
-        if interfaceUsageIsPreserved { return "当前未连接此网络，保留今日已统计流量" }
-        return "正在实时统计本机流量"
+        if snapshot?.monitoring == .paused { return "监控已暂停，保留今日用量" }
+        if interfaceUsageIsPreserved { return "当前未连接此网络，保留今日用量" }
+        return "正在实时统计"
     }
 
     var interfaceServiceMessage: String {
@@ -46,10 +46,7 @@ extension AppState {
     }
 
     var interfaceMenuHelp: String {
-        "今日\(selectedTrafficCategory.title)总用量：\(UsageFormatter.bytes(totalUsage))\n"
-            + "\(interfaceUsageReason) · \(interfaceSampleTimeText)\n"
-            + "\(interfaceServiceMessage)\n"
-            + "统计本机产生的上传与下载流量（不含手机自身或其他设备消耗）。"
+        "Flow Quota · \(selectedTrafficCategory.title)：\(UsageFormatter.bytes(totalUsage))\n\(interfaceUsageReason)"
     }
 
     private var interfaceSampleIsCurrent: Bool {

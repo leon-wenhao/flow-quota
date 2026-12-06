@@ -25,6 +25,6 @@ struct AppearanceSettingsView: View {
             .frame(width: 284)
         }
         .padding(.vertical, 3)
-        .help("选择后立即生效并自动保存；跟随系统会随 macOS 外观自动切换。")
+        .help("切换应用浅色或深色外观")
     }
 }
