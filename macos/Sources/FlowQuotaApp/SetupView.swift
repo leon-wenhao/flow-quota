@@ -5,10 +5,12 @@ struct SetupView: View {
     let continueToOverview: () -> Void
     var openGeneral: (() -> Void)? = nil
 
+    private var monitoring: MonitoringPresentation { MonitoringPresentation(state: state) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             introBanner
-            stepList
+            checklistCard
             footer
         }
     }
@@ -23,163 +25,99 @@ struct SetupView: View {
                     FlowQuotaTheme.accent.opacity(0.12),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("快速上手")
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .foregroundStyle(.primary)
-                Text("监控手机热点流量去向，超额前及时提醒。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    featurePill("热点 / 常规分算", symbol: "wifi", tint: .orange)
+                    featurePill("Clash 代理拆分", symbol: "point.3.connected.trianglepath.dotted", tint: .teal)
+                    featurePill("仅提醒不断网", symbol: "bell.badge", tint: .blue)
+                }
             }
             Spacer(minLength: 0)
         }
         .flowQuotaCard(padding: 16)
     }
 
-    private var stepList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            stepCard(
-                number: "1",
-                tint: .orange,
-                title: "自动区分热点与常规网络",
-                detail: "自动分开统计热点与常规 Wi‑Fi，菜单栏顶部可手动切换。"
-            )
+    private func featurePill(_ title: String, symbol: String, tint: Color) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.11), in: Capsule())
+    }
 
-            stepCard(
-                number: "2",
-                tint: .teal,
-                title: "开启流量监控",
-                detail: "开启后实时统计本机及各应用流量（支持 Clash Verge 代理拆分）。"
-            ) {
-                MonitoringBanner(state: state)
-            }
+    private var checklistCard: some View {
+        SettingsSection(title: "就绪检查", cardPadding: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    iconBadge(systemName: "waveform.path", tint: monitoring.statusColor)
+                    Text("流量监控")
+                        .font(.subheadline.weight(.medium))
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(monitoring.statusColor)
+                            .frame(width: 7, height: 7)
+                        Text(monitoring.title)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(monitoring.statusColor.opacity(0.1), in: Capsule())
+                    Spacer(minLength: 8)
+                    SamplingControl(state: state)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
 
-            stepCard(
-                number: "3",
-                tint: .blue,
-                title: "开启提醒通知",
-                detail: "达到阈值时系统弹窗提醒，仅提醒不强行断网。"
-            ) {
-                NotificationPermissionView(permission: state.notifications)
+                Divider().padding(.leading, 52)
+
+                HStack(spacing: 12) {
+                    iconBadge(systemName: "bell.badge", tint: .blue)
+                    NotificationPermissionView(permission: state.notifications)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+
+                if let openGeneral {
+                    Divider().padding(.leading, 52)
+
+                    HStack(spacing: 12) {
+                        iconBadge(systemName: "power", tint: .indigo)
+                        Text("开机启动")
+                            .font(.subheadline.weight(.medium))
+                        Spacer(minLength: 8)
+                        Button("前往通用设置", action: openGeneral)
+                            .flowQuotaTextAction(emphasized: true)
+                            .controlSize(.small)
+                    }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(
-                        Color.primary.opacity(0.03),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
-                    )
+                    .padding(.vertical, 12)
+                }
             }
-
-            stepCard(
-                number: "4",
-                tint: .indigo,
-                title: "按需开启开机启动",
-                detail: "在「通用设置」中可配置开机自启。",
-                actionTitle: openGeneral == nil ? nil : "前往通用设置",
-                action: openGeneral
-            )
         }
+    }
+
+    private func iconBadge(systemName: String, tint: Color) -> some View {
+        Image(systemName: systemName)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 26, height: 26)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
-            Label("纯本机统计，不上传任何数据", systemImage: "lock.shield")
-                .font(.footnote)
+            Label("纯本机统计", systemImage: "lock.shield")
+                .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 8)
             Button("开始使用", systemImage: "arrow.right") { continueToOverview() }
                 .settingsAction(prominent: true)
         }
         .padding(.top, 4)
-    }
-
-    private func stepCard(
-        number: String,
-        tint: Color,
-        title: String,
-        detail: String,
-        actionTitle: String? = nil,
-        action: (() -> Void)? = nil
-    ) -> some View {
-        stepCardLayout(
-            number: number,
-            tint: tint,
-            title: title,
-            detail: detail,
-            actionTitle: actionTitle,
-            action: action,
-            body: { EmptyView() }
-        )
-    }
-
-    private func stepCard<Body: View>(
-        number: String,
-        tint: Color,
-        title: String,
-        detail: String,
-        actionTitle: String? = nil,
-        action: (() -> Void)? = nil,
-        @ViewBuilder body: () -> Body
-    ) -> some View {
-        stepCardLayout(
-            number: number,
-            tint: tint,
-            title: title,
-            detail: detail,
-            actionTitle: actionTitle,
-            action: action,
-            body: body
-        )
-    }
-
-    private func stepCardLayout<Body: View>(
-        number: String,
-        tint: Color,
-        title: String,
-        detail: String,
-        actionTitle: String?,
-        action: (() -> Void)?,
-        @ViewBuilder body: () -> Body
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Text(number)
-                    .font(.footnote.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-                    .frame(width: 24, height: 24)
-                    .background(tint.opacity(0.13), in: Circle())
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .center, spacing: 8) {
-                        Text(title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
-                        if let actionTitle, let action {
-                            Button(actionTitle, action: action)
-                                .flowQuotaTextAction(emphasized: true)
-                                .controlSize(.small)
-                        }
-                    }
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            if Body.self != EmptyView.self {
-                body()
-                    .padding(.leading, 34)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .flowQuotaCard(padding: 14)
     }
 }

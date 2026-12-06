@@ -79,13 +79,25 @@ struct SettingsView: View {
 
     private var networkClassification: some View {
         DisclosureGroup("当前网络标记") {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(state.networkName, systemImage: "network")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .help(state.networkDetail)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Text("当前网络")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Label(state.networkName, systemImage: "network")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.05), in: Capsule())
+                        .help(state.networkDetail)
+                }
                 if state.showsHotspotControl {
+                    Divider()
                     HStack(spacing: 12) {
-                        Text("手动标记为热点").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("手动标记为热点")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Toggle("手动标记为热点", isOn: Binding(
                             get: { state.hotspotMarked },
                             set: { state.setHotspotOverride($0) }
@@ -94,40 +106,53 @@ struct SettingsView: View {
                         .disabled(!state.canConfigureNetwork)
                         .help(state.networkDetail)
                     }
-                    .padding(.vertical, 3)
                     if !state.networkUnavailableReason.isEmpty {
                         Text(state.networkUnavailableReason).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
-            .padding(.top, 8)
         }
-        .font(.subheadline)
+        .disclosureGroupStyle(FullRowDisclosureStyle(card: true))
     }
 
     private var serviceTools: some View {
         DisclosureGroup("服务与诊断") {
             VStack(alignment: .leading, spacing: 10) {
-                Button("刷新服务状态", systemImage: "arrow.clockwise") {
-                    state.refreshOnce()
-                    loginStatus = SMAppService.mainApp.status
+                HStack(spacing: 12) {
+                    Text("后台服务状态")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("刷新服务状态", systemImage: "arrow.clockwise") {
+                        state.refreshOnce()
+                        loginStatus = SMAppService.mainApp.status
+                    }
+                    .settingsAction()
+                    .disabled(state.busy || state.manualRefreshing)
                 }
-                .settingsAction()
-                .disabled(state.busy || state.manualRefreshing)
-                Button("系统登录项设置", systemImage: "arrow.up.forward.app") {
-                    SMAppService.openSystemSettingsLoginItems()
+                Divider()
+                HStack(spacing: 12) {
+                    Text("登录项与后台权限")
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("系统登录项设置", systemImage: "arrow.up.forward.app") {
+                        SMAppService.openSystemSettingsLoginItems()
+                    }
+                    .settingsAction()
                 }
-                .settingsAction()
                 if Bundle.main.object(forInfoDictionaryKey: "FlowQuotaDevelopmentBuild") as? Bool == true {
                     Divider()
-                    Button("修复开发服务", systemImage: "wrench.and.screwdriver") { state.repairDevelopmentAgent() }
-                        .settingsAction()
-                        .disabled(state.busy)
+                    HStack(spacing: 12) {
+                        Text("开发服务注册")
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("修复开发服务", systemImage: "wrench.and.screwdriver") { state.repairDevelopmentAgent() }
+                            .settingsAction()
+                            .disabled(state.busy)
+                    }
                 }
             }
-            .padding(.top, 8)
         }
-        .font(.subheadline)
+        .disclosureGroupStyle(FullRowDisclosureStyle(card: true))
     }
 
     private var isAppBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }

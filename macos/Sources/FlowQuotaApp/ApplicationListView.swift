@@ -71,82 +71,116 @@ struct ApplicationListView: View {
                     }
                 }
                 Spacer()
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField("搜索应用或域名", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.caption)
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                if state.connected {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("搜索应用或域名", text: $searchText)
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                        if !searchText.isEmpty {
+                            Button { searchText = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
-                }
-                .padding(.horizontal, 8)
-                .frame(width: 170, height: 26)
-                .background(FlowQuotaTheme.inputFill.opacity(0.82), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
-                )
-                Button("实时连接", systemImage: "point.3.connected.trianglepath.dotted") {
-                    openConnections?()
-                }
-                .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
-                .disabled(openConnections == nil)
-                .help("查看当前正在联网的进程与域名")
-                Button("按用量排序", systemImage: "arrow.down") { order.sortByUsage(state.applicationUsageItems) }
+                    .padding(.horizontal, 8)
+                    .frame(width: 170, height: 26)
+                    .background(FlowQuotaTheme.inputFill.opacity(0.82), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
+                    )
+                    Button("实时连接", systemImage: "point.3.connected.trianglepath.dotted") {
+                        openConnections?()
+                    }
                     .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
-                    .help("按当前用量重新排序；后台刷新保留应用位置")
+                    .disabled(openConnections == nil)
+                    .help("查看当前正在联网的进程与域名")
+                    Button("按用量排序", systemImage: "arrow.down") { order.sortByUsage(state.applicationUsageItems) }
+                        .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
+                        .help("按当前用量重新排序；后台刷新保留应用位置")
+                }
             }
             .padding(.bottom, 12)
-            DailyTrafficOverview(state: state)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if visibleItems.isEmpty {
-                        ContentUnavailableView {
-                            Label(searchText.isEmpty ? "暂无应用用量" : "无匹配结果",
-                                  systemImage: searchText.isEmpty ? "app.dashed" : "magnifyingglass")
-                        } description: {
-                            Text(searchText.isEmpty ? "开始采集并产生流量后，将在此显示各应用消耗。" : "换个关键词试试。")
+            if !state.connected {
+                FlowQuotaEmptyState.disconnected(state: state, minHeight: 260)
+                Spacer(minLength: 0)
+            } else {
+                DailyTrafficOverview(state: state)
+                if visibleItems.isEmpty {
+                    emptyState
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(visibleItems) { item in
+                                switch item {
+                                case .application(let application, let details):
+                                    ApplicationRow(
+                                        application: application,
+                                        details: details,
+                                        totalInterfaceBytes: state.totalUsage,
+                                        thresholdUsage: state.knownUsage(application)
+                                    ) { edit(application) }
+                                case .applicationEvidence(let source):
+                                    ApplicationEvidenceRow(source: source, totalInterfaceBytes: state.totalUsage)
+                                case .clash(let source, let usage):
+                                    ClashSourceRow(
+                                        source: source,
+                                        usage: usage,
+                                        totalInterfaceBytes: state.totalUsage,
+                                        status: state.categoryMihomoProxy?.status ?? .unavailable
+                                    )
+                                case .unidentified(let source):
+                                    UnidentifiedTrafficRow(source: source, totalInterfaceBytes: state.totalUsage)
+                                }
+                                Divider().opacity(0.6)
+                            }
                         }
-                        .padding(.top, 40)
                     }
-                    ForEach(visibleItems) { item in
-                        switch item {
-                        case .application(let application, let details):
-                            ApplicationRow(
-                                application: application,
-                                details: details,
-                                totalInterfaceBytes: state.totalUsage,
-                                thresholdUsage: state.knownUsage(application)
-                            ) { edit(application) }
-                        case .applicationEvidence(let source):
-                            ApplicationEvidenceRow(source: source, totalInterfaceBytes: state.totalUsage)
-                        case .clash(let source, let usage):
-                            ClashSourceRow(
-                                source: source,
-                                usage: usage,
-                                totalInterfaceBytes: state.totalUsage,
-                                status: state.categoryMihomoProxy?.status ?? .unavailable
-                            )
-                        case .unidentified(let source):
-                            UnidentifiedTrafficRow(source: source, totalInterfaceBytes: state.totalUsage)
-                        }
-                        Divider().opacity(0.6)
-                    }
+                    .accessibilityLabel("应用用量列表")
                 }
             }
-            .accessibilityLabel("应用用量列表")
         }
         .onAppear { order.reconcile(state.applicationUsageItems) }
         .onChange(of: state.applicationUsageItems.map(\.id)) { _, _ in order.reconcile(state.applicationUsageItems) }
         // Polling updates values without implicit row movement or transition animations.
         .transaction { $0.animation = nil }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keyword.isEmpty {
+            FlowQuotaEmptyState(
+                symbol: "magnifyingglass",
+                tint: .secondary,
+                title: "未找到匹配项",
+                description: "没有包含「\(keyword)」的应用或域名。",
+                actionTitle: "清空搜索",
+                actionProminent: false
+            ) { searchText = "" }
+        } else if state.snapshot?.monitoring == .paused {
+            FlowQuotaEmptyState(
+                symbol: "pause.circle",
+                tint: .orange,
+                title: "流量监控已暂停",
+                description: "恢复监控后，将实时统计各应用与目标域名的流量消耗。",
+                actionTitle: "恢复监控",
+                actionSymbol: "play.fill",
+                actionDisabled: !state.canChangeSampling
+            ) { state.setSamplingEnabled(true) }
+        } else {
+            FlowQuotaEmptyState(
+                symbol: "chart.bar.xaxis",
+                tint: FlowQuotaTheme.accent,
+                title: "暂无应用流量",
+                description: "产生网络流量后，各应用与域名的实时消耗会自动显示在这里。"
+            )
+        }
     }
 }

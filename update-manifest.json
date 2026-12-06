@@ -2,10 +2,10 @@
   "schemaVersion": 2,
   "product": "flow-quota",
   "channel": "stable",
-  "version": "0.1.15",
-  "build": 36,
+  "version": "0.1.16",
+  "build": 37,
   "minimumSystemVersion": "14.0",
-  "releaseNotesURL": "https://github.com/leon-wenhao/flow-quota/releases/tag/v0.1.15",
-  "downloadURL": "https://github.com/leon-wenhao/flow-quota/releases/tag/v0.1.15",
+  "releaseNotesURL": "https://github.com/leon-wenhao/flow-quota/releases/tag/v0.1.16",
+  "downloadURL": "https://github.com/leon-wenhao/flow-quota/releases/tag/v0.1.16",
   "publishedAt": null
 }

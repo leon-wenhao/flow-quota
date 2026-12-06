@@ -223,7 +223,7 @@ struct AboutView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(subtitle)
-                        .font(.footnote)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -248,35 +248,29 @@ struct AboutView: View {
     private var distributionSection: some View {
         SettingsSection(title: "开源与分发", cardPadding: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                infoRow(symbol: "curlybraces", tint: .purple, title: "MIT 开源许可",
-                        detail: "开放源码，遵循 MIT 许可证协议。")
+                infoRow(symbol: "curlybraces", tint: .purple, title: "开源许可", value: "MIT")
                 Divider().padding(.leading, 50)
-                infoRow(symbol: "checkmark.shield", tint: .orange, title: "签名与分发说明",
-                        detail: "当前为 ad-hoc 签名，未经 Apple 公证。")
+                infoRow(symbol: "checkmark.shield", tint: .orange, title: "签名状态", value: "ad-hoc（未公证）")
                 Divider().padding(.leading, 50)
-                infoRow(symbol: "lock.shield", tint: .teal, title: "本地数据留存",
-                        detail: "统计数据保存在本机，仅保留当天；规则与偏好持续保留。")
+                infoRow(symbol: "lock.shield", tint: .teal, title: "数据留存", value: "仅保留本机当天")
             }
         }
     }
 
-    private func infoRow(symbol: String, tint: Color, title: String, detail: String) -> some View {
+    private func infoRow(symbol: String, tint: Color, title: String, value: String) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)

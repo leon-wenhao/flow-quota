@@ -44,9 +44,17 @@ struct UsageTimelineView: View {
                 }
                 if let meter, snapshotUsable {
                     chart(meter, processes: data)
+                } else if !state.connected {
+                    FlowQuotaEmptyState.disconnected(state: state, inCard: false, minHeight: 190)
                 } else {
-                    message(!snapshotUsable ? "服务未连接或快照已过期，请刷新。" : query == nil
-                        ? "请选择当天有效时段。" : "此时段暂无接口流量记录。")
+                    FlowQuotaEmptyState(
+                        symbol: "chart.bar.xaxis",
+                        tint: .secondary,
+                        title: !snapshotUsable ? "数据已过期" : query == nil ? "请选择当天有效时段" : "此时段暂无流量记录",
+                        description: !snapshotUsable ? "点击右上角刷新按钮同步最新数据。" : "产生流量后，这里会按时间展示上传与下载变化。",
+                        inCard: false,
+                        minHeight: 190
+                    )
                 }
                 if let loadError { Text("应用明细读取失败：\(loadError)").font(.caption).foregroundStyle(.orange) }
             }

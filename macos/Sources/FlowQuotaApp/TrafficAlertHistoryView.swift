@@ -81,12 +81,17 @@ struct TrafficAlertHistoryView: View {
         }
     }
 
-    private var unavailableState: some View {
-        Text("服务未连接或快照过期；预警记录暂不可确认。")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .flowQuotaCard(padding: 16)
+    @ViewBuilder private var unavailableState: some View {
+        if !state.connected {
+            FlowQuotaEmptyState.disconnected(state: state)
+        } else {
+            FlowQuotaEmptyState(
+                symbol: "clock.arrow.circlepath",
+                tint: .secondary,
+                title: "数据已过期",
+                description: "点击右上角刷新按钮后查看当天预警记录。"
+            )
+        }
     }
 
     private func loadAll() {

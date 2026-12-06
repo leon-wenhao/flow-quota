@@ -96,10 +96,13 @@ struct PreferencesWindowView: View {
                 navigation.application = app
             }
             DisclosureGroup("采集状态与网络说明") {
-                MonitoringBanner(state: state)
-                Text(state.networkDetail).font(.caption).foregroundStyle(.secondary)
-                if let proxy = state.categoryMihomoProxy { MihomoProxyCard(proxy: proxy) }
+                VStack(alignment: .leading, spacing: 10) {
+                    MonitoringBanner(state: state)
+                    Text(state.networkDetail).font(.caption).foregroundStyle(.secondary)
+                    if let proxy = state.categoryMihomoProxy { MihomoProxyCard(proxy: proxy) }
+                }
             }
+            .disclosureGroupStyle(FullRowDisclosureStyle(card: true))
         case .reminders: ReminderSettingsView(state: state).id(state.selectedTrafficCategory)
         case .history: TrafficAlertHistoryView(state: state).id(state.selectedTrafficCategory)
         case .general: SettingsView(state: state)
