@@ -8,7 +8,21 @@ Flow Quota 使用 Sparkle 2.10.1（SwiftPM 精确锁定，macOS 14+），首次�
 
 GitHub 优先和一次 Gitee 回退均在主线程调用 Sparkle 2.10.1 的 `SPUUpdater.checkForUpdateInformation()`，只查询 appcast 并通过 delegate 更新版本提示；Sparkle 自身会忽略用户已跳过的版本。查询中、安装交接、服务恢复或其他服务操作中不会启动另一次自动查询。找到新版在菜单栏面板显示“有新版本”，关于页显示版本信息；不激活应用、不弹更新框、不下载包。用户点击“检查更新”时先静默确认可用源，成功后在同源打开标准交互流程；两端失败则回到关于页显示错误。失败信息保留在关于页，成功查询后清除。
 
-`SUEnableAutomaticChecks` 和 `automaticallyChecksForUpdates` 继续为 false，用来禁用 Sparkle 自带的后台交互式检查；应用自有调度只允许 `.updateInformation`，拒绝 `.updatesInBackground`。自动下载／安装及系统信息上报继续关闭。更新优先 GitHub，失败后尝试 Gitee `codex/update-feeds` 分支的固定架构签名清单（`updates/appcast-arm64.xml` 或 `updates/appcast-x86_64.xml`），不读取 Release 正文或 ready 标记；正常无更新不回退，签名校验保持不变。0.1.13 已双端发布；Gitee 八项附件及固定清单匿名回读通过，GitHub latest 已激活。真实客户端跨版本安装及不同国内网络可达性仍待验收。检查时间属于通用偏好，不涉及统计数据库或 schema。
+`SUEnableAutomaticChecks` 和 `automaticallyChecksForUpdates` 继续为 false，用来禁用 Sparkle 自带的后台交互式检查；应用自有调度只允许 `.updateInformation`，拒绝 `.updatesInBackground`。自动下载／安装及系统信息上报继续关闭。更新优先 GitHub，探测前先经过 5 秒硬超时门槛，失败后尝试 Gitee `codex/update-feeds` 分支的固定架构签名清单（`updates/appcast-arm64.xml` 或 `updates/appcast-x86_64.xml`），不读取 Release 正文或 ready 标记；正常无更新不回退，签名校验保持不变。0.1.13 已双端发布；Gitee 八项附件及固定清单匿名回读通过，GitHub latest 已激活。真实客户端跨版本安装及不同国内网络可达性仍待验收。检查时间属于通用偏好，不涉及统计数据库或 schema。
+
+## GitHub 探测时限（2026-12-08）
+
+每次检查在 Sparkle 探测之前，先用 5 秒硬超时探测 GitHub 清单入口：地址取自已安装 bundle 的 `SUFeedURL`（构建脚本按架构写入 `appcast-<arch>.xml`），只发起一次小型元数据请求。未在时限内响应即视为 GitHub 不可用，按既有回退规则切换一次 Gitee，两端原因在“关于”页分别显示。
+
+边界与取舍：
+
+- 探测只判断可达与时限，不解析、不信任清单内容；签名、版本、平台与架构校验仍由 Sparkle 完成，`SURequireSignedFeed` 与 `SUVerifyUpdateBeforeExtraction` 不变。
+- 探测使用与 Sparkle 相同的 User-Agent 格式（`名称/版本 Sparkle/2.10.1`），避免服务端区别对待两种请求而误判为不可用。
+- 取消（例如应用退出）不算源失败：探测安静结束，不切源、不报错。
+- Gitee 回退沿用 Sparkle 默认行为，不额外加时限，避免在偏慢的国内网络误判为不可用。
+- 门槛只覆盖清单可达性。安装包仍由 Sparkle 按所选清单的 enclosure 从对应站点下载，不提供下载中途换源，也不能据此推断安装包下载速度。
+- 预检与正式探测各请求一次清单，代价是一次小型元数据请求；不涉及安装包下载、测速或实验流量。
+- Sparkle 自身未为清单请求设置专门超时（Sparkle 2.10.1 源码中没有 `timeoutInterval` 或 `NSURLSessionConfiguration` 配置），没有这道门槛时“慢但可达”的 GitHub 会被判为成功并一路走到下载。
 
 官方 API：Sparkle `SPUUpdater` 的 `checkForUpdateInformation` 文档（https://sparkle-project.org/documentation/api-reference/Classes/SPUUpdater.html），并核对固定依赖 2.10.1 的 `SPUUpdater.h`、`SPUUpdateCheck.h` 与 `SPUUpdaterDelegate.h`。该 API 要求主线程，只通过查找／未找到／完成回调提供结果，已有会话时不启动新查询。
 

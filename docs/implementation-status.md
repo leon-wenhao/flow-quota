@@ -1,5 +1,14 @@
 # 提醒版实施与验证记录
 
+## GitHub 探测硬超时与 Gitee 回退（2026-12-08）
+
+按用户要求实施：每次检查在 Sparkle 探测之前，先用 5 秒硬超时探测 GitHub 清单入口，未在时限内响应即按 GitHub 失败处理并回退一次 Gitee。改动只涉及更新源选择，不涉及计量、数据库、采集与通知。
+
+- **实现**：新增 `macos/Sources/FlowQuotaApp/UpdateSourcePreflight.swift`，用 `URLSession` 读取已安装 bundle 的 `SUFeedURL`（构建脚本按架构写入），请求超时与自建计时器共同构成 5 秒硬时限，输出 `.reachable`／`.timedOut`／`.failed`／`.cancelled`；探测使用与 Sparkle 相同的 User-Agent（`名称/版本 Sparkle/2.10.1`），避免服务端区别对待造成误判；取消（如应用退出）单独归类，安静结束，不切源也不报错。`UpdateSourceFallback` 状态机新增 `preflight` 阶段与 `preflightFinished`、`preflightCancelled`，超时按 GitHub 失败记录并沿用既有回退与双端原因展示；`AppUpdater` 新增 `beginSourceCheck(manual:)` 入口并注入清单地址与探测实现，便于测试驱动同一条路径。
+- **边界**：探测只判断可达与时限，不解析或信任清单内容；签名、版本、平台与架构校验仍由 Sparkle 完成。Gitee 回退不加额外时限。门槛只覆盖清单可达性，不改变下载阶段的源选择，也不提供下载中途换源。
+- **验证**：应用层定向测试 33 项通过（`scripts/test-macos.sh --filter "preflight|Preflight|fallback|Fallback|giteeFeed|updaterQuiet|AutomaticUpdate"`），覆盖可达、超时、HTTP 错误、传输失败、取消单独归类、User-Agent 与 Sparkle 一致、清单地址解析、预检超时切源、可达时保持 GitHub 且沿用 bundle 清单、双端原因保留与关闭自动检查后不再回退。全量 `scripts/test-macos.sh` 有 11 项 SwiftUI 渲染／几何测试失败；已用 `git stash` 在未改动的基线上跑全量对照，失败项名称与问题数完全一致（同样 11 项、同样 65 条标记），属本机无窗口会话的既有失败，与本次改动无关。arm64 Release 构建、`scripts/verify_macos_app.py` 审计与 `codesign --verify --deep --strict` 严格校验通过；产物 `SUFeedURL` 仍为按架构写入的 GitHub 清单地址。日志 `.artifacts/preflight-app-tests.log`、`.artifacts/baseline-full-tests.log`、`.artifacts/preflight-update-tests.log`、`.artifacts/preflight-release-build.log`。
+- **未验证**：真实客户端在无 VPN 网络下的下载速度、跨版本安装与国内可达性仍未验收；本轮只验证代码路径与单元测试，未发起真实更新查询、安装包下载或测速流量。
+
 ## 0.1.14 双端正式发布与体验升级（2026-12-04）
 
 已通过 `scripts/publish_dual.py --activate-manifest` 完成 `0.1.14`（build 35）GitHub 与 Gitee 双端正式发布与更新源激活。tag `v0.1.14` 精确指向源码提交 `cca1b5bbf0c999c86d2352d77eb9aa532d59d7d7`；发布后补充的 `gitee_release.py` PATCH `body` 修复（`6337a51`）与本文档更新不改变该 tag。

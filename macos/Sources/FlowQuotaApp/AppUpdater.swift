@@ -17,6 +17,8 @@ import Sparkle
     private(set) var lastCheck: Date?
     private(set) var readyToCheck = false
     @ObservationIgnored private let giteeFeed: @Sendable () async throws -> URL
+    @ObservationIgnored private let githubFeedURL: @Sendable () -> URL?
+    @ObservationIgnored private let preflight: @Sendable (URL) async -> UpdateSourcePreflight.Outcome
     @ObservationIgnored let sources = UpdateSourceFallback()
     @ObservationIgnored var pendingSourceCheck: Bool?
     @ObservationIgnored var sourceTask: Task<Void, Never>?
@@ -31,8 +33,12 @@ import Sparkle
     @ObservationIgnored private var showRecovery: () -> Void = {}
 
     init(handoff: UpdateHandoff = UpdateHandoff(), defaults: UserDefaults = .standard,
-         giteeFeed: @escaping @Sendable () async throws -> URL = { try await GiteeUpdateFeed.resolve() }) {
+         giteeFeed: @escaping @Sendable () async throws -> URL = { try await GiteeUpdateFeed.resolve() },
+         githubFeedURL: @escaping @Sendable () -> URL? = { UpdateSourcePreflight.primaryFeedURL() },
+         preflight: @escaping @Sendable (URL) async -> UpdateSourcePreflight.Outcome = { await UpdateSourcePreflight.outcome(for: $0) }) {
         self.giteeFeed = giteeFeed
+        self.githubFeedURL = githubFeedURL
+        self.preflight = preflight
         self.handoff = handoff
         automaticChecks = AutomaticUpdateChecks(defaults: defaults)
         super.init()
@@ -81,7 +87,13 @@ import Sparkle
         errorMessage = nil
         NSApplication.shared.activate(ignoringOtherApps: true)
         showRecovery() // Keep quiet source-selection progress visible for manual checks.
-        routeSourceCheck(sources.begin(manual: true))
+        beginSourceCheck(manual: true)
+    }
+
+    /// The shared source-selection entry. Kept separate from the manual check
+    /// so tests can drive the same flow without the window side effects.
+    func beginSourceCheck(manual: Bool) {
+        routeSourceCheck(sources.begin(manual: manual))
     }
 
     /// Called by the existing application-lifetime loop, including after wake or
@@ -90,7 +102,7 @@ import Sparkle
         guard let updater = controller?.updater else { return }
         automaticChecks.checkIfDue(at: now,
             ready: canCheck && canPrepare() && !hasStagedUpdate && !hasPendingInstall && !updater.sessionInProgress) {
-                routeSourceCheck(sources.begin(manual: false))
+                beginSourceCheck(manual: false)
             }
     }
 
@@ -153,6 +165,8 @@ import Sparkle
             return false
         }
         installing = true
+        sourceTask?.cancel()
+        sourceTask = nil
         errorMessage = nil
         suspend()
         do {
@@ -208,12 +222,39 @@ import Sparkle
 
     private func routeSourceCheck(_ next: UpdateSourceFallback.Next) {
         switch next {
+        case .preflight:
+            checking = true
+            let previousMessage = message
+            message = "正在检测 GitHub 更新源…"
+            sourceTask?.cancel()
+            sourceTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard let url = self.githubFeedURL() else {
+                    // Without a known primary feed URL the gate cannot run, so
+                    // Sparkle keeps using its own configured source.
+                    self.routeSourceCheck(self.sources.preflightFinished(failure: nil))
+                    return
+                }
+                let outcome = await self.preflight(url)
+                switch outcome {
+                case .cancelled:
+                    // The check was cancelled, for example while quitting: end
+                    // it quietly without switching mirrors or showing an error.
+                    self.message = previousMessage
+                    self.routeSourceCheck(self.sources.preflightCancelled())
+                case .reachable, .timedOut, .failed:
+                    let reason = UpdateSourcePreflight.reason(for: outcome)
+                    self.routeSourceCheck(self.sources.preflightFinished(failure: reason,
+                        fallbackAllowed: self.sources.manual || self.automaticChecks.enabled))
+                }
+            }
         case .probe, .interactive:
             checking = true
             pendingSourceCheck = next == .interactive
             Task { @MainActor [weak self] in self?.continueSourceCheck() }
         case .resolveGitee:
-            message = "GitHub 检查失败，正在尝试 Gitee…"
+            message = "GitHub 更新源不可用，正在尝试 Gitee…"
+            sourceTask?.cancel()
             sourceTask = Task { @MainActor [weak self] in
                 do {
                     guard let load = self?.giteeFeed else { return }
@@ -229,6 +270,7 @@ import Sparkle
             checking = false
         case .failed(let failure):
             checking = false
+            lastCheck = Date()
             message = "检查更新未完成"
             errorMessage = failure
             if sources.manual { showRecovery() }
