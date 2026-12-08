@@ -9,23 +9,28 @@ struct SettingsView: View {
     @State private var loginBusy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             MonitoringBanner(state: state)
-            SettingsSection(title: "通用") {
+            SettingsSection(title: "显示与刷新") {
                 VStack(alignment: .leading, spacing: 12) {
-                AppearanceSettingsView()
-                Divider()
-                HStack {
-                    Text("菜单栏显示用量").frame(maxWidth: .infinity, alignment: .leading)
-                    Toggle("菜单栏显示用量", isOn: $showMenuBarUsage)
-                        .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
-                }
-                .padding(.vertical, 3)
+                    AppearanceSettingsView()
+                    Divider()
+                    HStack {
+                        Text("菜单栏显示用量").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                        Toggle("菜单栏显示用量", isOn: $showMenuBarUsage)
+                            .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
+                    }
+                    .padding(.vertical, 3)
                     .help("关闭后菜单栏仅显示图标")
-                Divider()
-                usageRefreshSetting
-                Divider()
-                loginItem
+                    Divider()
+                    usageRefreshSetting
+                }
+            }
+            SettingsSection(title: "系统与通知") {
+                VStack(alignment: .leading, spacing: 12) {
+                    loginItem
+                    Divider()
+                    NotificationPermissionView(permission: state.notifications, compactLabel: true)
                 }
             }
             networkClassification
@@ -55,6 +60,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text("开机启动")
+                    .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Toggle("开机启动", isOn: Binding(
                     get: { loginStatus == .enabled },

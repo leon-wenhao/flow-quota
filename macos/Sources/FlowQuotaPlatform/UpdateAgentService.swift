@@ -34,6 +34,6 @@ extension AgentClient: UpdateAgentService {
             throw PlatformError.unavailable("缺少更新恢复标记，不能自动恢复后台服务。")
         }
         try await registerAgent(startMonitoring: false)
-        try await requireAcknowledgement(resumeSampling ? .startMonitoring : .stopProtection)
+        try await requireAcknowledgement(resumeSampling ? .startMonitoring : .stopProtection, timeout: 10)
     }
 }

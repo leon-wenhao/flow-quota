@@ -197,6 +197,41 @@ struct AgentConnectionRecoveryTests {
         try await service.recovery.connect(startMonitoring: true)
         #expect(service.events == ["probe", "start"])
     }
+
+    @Test func startupProbeRetriesTransientColdBootFailuresUntilReady() async throws {
+        var attempts = 0
+        try await AgentClient.retryStartupProbe(attempts: 3, retryDelay: .milliseconds(1)) {
+            attempts += 1
+            if attempts == 1 { throw PlatformError.timeout }
+            if attempts == 2 { throw PlatformError.connectionFailed("agent still launching") }
+        }
+        #expect(attempts == 3)
+    }
+
+    @Test func startupProbeDoesNotRetryBusinessErrorsAndSurfacesPersistentTimeout() async throws {
+        var businessAttempts = 0
+        await #expect(throws: PlatformError.self) {
+            try await AgentClient.retryStartupProbe(attempts: 3, retryDelay: .milliseconds(1)) {
+                businessAttempts += 1
+                throw PlatformError.unavailable("database error")
+            }
+        }
+        #expect(businessAttempts == 1)
+
+        var timeoutAttempts = 0
+        do {
+            try await AgentClient.retryStartupProbe(attempts: 3, retryDelay: .milliseconds(1)) {
+                timeoutAttempts += 1
+                throw PlatformError.timeout
+            }
+            Issue.record("Persistent timeout must remain visible")
+        } catch PlatformError.timeout {
+            // Expected persistent timeout.
+        } catch {
+            Issue.record("Expected timeout error, got \(error)")
+        }
+        #expect(timeoutAttempts == 3)
+    }
 }
 
 @MainActor

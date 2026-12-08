@@ -74,6 +74,12 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchAgents" "$APP/Contents/Resources"
 cp "$BIN/FlowQuota" "$APP/Contents/MacOS/FlowQuota"
 cp "$BIN/FlowQuotaAgent" "$APP/Contents/MacOS/FlowQuotaAgent"
+SDK_VERSION="$(xcrun --show-sdk-version)"
+# SwiftPM records sdk == minos (14.0), which puts AppKit into legacy Sonoma
+# compatibility mode on macOS 26+ and disables native Liquid Glass popovers
+# and System Settings Liquid Glass (Clear/Tinted) inheritance.
+xcrun vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
+    -output "$APP/Contents/MacOS/FlowQuota" "$APP/Contents/MacOS/FlowQuota"
 if [[ "$CONFIG" == release ]]; then
     # Apple's strip(1): remove debug and local symbols before signing public binaries.
     xcrun strip -S -x "$APP/Contents/MacOS/FlowQuota" "$APP/Contents/MacOS/FlowQuotaAgent"

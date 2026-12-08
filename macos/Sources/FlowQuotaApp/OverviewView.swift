@@ -118,107 +118,123 @@ struct OverviewView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 176)
         .padding(20)
-        .background(FlowQuotaTheme.cardFill, in: RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
-                .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
-        )
+        .flowQuotaGlassInsetWell(cornerRadius: 16)
     }
 
     private var connectedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Button {
-                        if state.showsHotspotControl { showsNetworkPopover = true }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(statusDotColor)
-                                .frame(width: 8, height: 8)
-                            Text(statusBadgeText)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(isActiveCategory ? .primary : .secondary)
-                                .lineLimit(1)
-                            if state.showsHotspotControl {
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                            }
+            HStack(spacing: 8) {
+                Button {
+                    if state.showsHotspotControl { showsNetworkPopover = true }
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(statusDotColor)
+                            .frame(width: 7, height: 7)
+                        Text(statusBadgeText)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(isActiveCategory ? .primary : .secondary)
+                            .lineLimit(1)
+                        if state.showsHotspotControl {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(statusDotColor.opacity(0.12), in: Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .help(state.showsHotspotControl ? "点击切换手动热点标记" : "当前连接自动归类为\(state.networkName)")
-                    .popover(isPresented: $showsNetworkPopover, arrowEdge: .bottom) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(spacing: 12) {
-                                Label("标记当前连接为热点", systemImage: "personalhotspot")
-                                    .font(.subheadline.weight(.medium))
-                                Toggle("手动热点", isOn: Binding(
-                                    get: { state.hotspotMarked },
-                                    set: { state.setHotspotOverride($0) }
-                                ))
-                                .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
-                                .disabled(!state.canConfigureNetwork)
-                            }
-                            if !state.networkUnavailableReason.isEmpty {
-                                Text(state.networkUnavailableReason).font(.caption).foregroundStyle(.secondary)
-                            }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .flowQuotaGlassPill(tint: statusDotColor.opacity(0.16), interactive: state.showsHotspotControl)
+                }
+                .buttonStyle(.plain)
+                .help(state.showsHotspotControl ? "点击切换手动热点标记" : "当前连接自动归类为\(state.networkName)")
+                .popover(isPresented: $showsNetworkPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            Label("标记当前连接为热点", systemImage: "personalhotspot")
+                                .font(.subheadline.weight(.medium))
+                            Toggle("手动热点", isOn: Binding(
+                                get: { state.hotspotMarked },
+                                set: { state.setHotspotOverride($0) }
+                            ))
+                            .labelsHidden().toggleStyle(FlowQuotaToggleStyle()).fixedSize()
+                            .disabled(!state.canConfigureNetwork)
                         }
-                        .padding(12)
+                        if !state.networkUnavailableReason.isEmpty {
+                            Text(state.networkUnavailableReason).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                    Spacer(minLength: 8)
-                    SamplingControl(state: state)
+                    .padding(12)
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(UsageFormatter.bytes(state.totalUsage))
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .accessibilityLabel("今日接口上传与下载总量：\(UsageFormatter.bytes(state.totalUsage))")
-                    HStack(spacing: 14) {
-                        Label(UsageFormatter.bytes(uploadBytes), systemImage: "arrow.up")
-                            .foregroundStyle(.secondary)
-                        Label(UsageFormatter.bytes(downloadBytes), systemImage: "arrow.down")
-                            .foregroundStyle(.secondary)
-                    }
-                    .font(.caption.weight(.medium))
-                    .monospacedDigit()
-                }
-                .help(state.interfaceMenuHelp)
-
-                Divider().opacity(0.6)
-
-                TopUsageListView(state: state) { application in
-                    if let openApplication { openApplication(application) }
-                    else { openPreferences(.applications) }
-                }
-
-                Divider().opacity(0.6)
-
-                HStack {
-                    Button { openPreferences(.reminders) } label: {
-                        Label(notificationTitle, systemImage: "bell")
-                    }
-                    .foregroundStyle(state.notifications.status == .authorized ? Color.secondary : .orange)
-                    Spacer()
-                    Button { openPreferences(.history) } label: {
-                        Label(state.connected && state.snapshotIsCurrent && state.categorySnapshot?.trafficAlertError == nil
-                              ? "预警 · \(state.categoryEvents.count)" : "预警未知",
-                              systemImage: "clock.arrow.circlepath")
-                    }
-                    .foregroundStyle(.secondary)
-                    .help("查看当天预警记录")
-                }
-                .flowQuotaTextAction().controlSize(.small).font(.caption)
+                Spacer(minLength: 8)
+                SamplingControl(state: state)
             }
-            .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(FlowQuotaTheme.border, lineWidth: 1)
-            )
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(UsageFormatter.bytes(state.totalUsage))
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .accessibilityLabel("今日接口上传与下载总量：\(UsageFormatter.bytes(state.totalUsage))")
+                HStack(spacing: 14) {
+                    Label(UsageFormatter.bytes(uploadBytes), systemImage: "arrow.up")
+                        .foregroundStyle(.secondary)
+                    Label(UsageFormatter.bytes(downloadBytes), systemImage: "arrow.down")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+            }
+            .padding(.horizontal, 2)
+            .help(state.interfaceMenuHelp)
+
+            FlowQuotaGlassDivider()
+
+            TopUsageListView(state: state) { application in
+                if let openApplication { openApplication(application) }
+                else { openPreferences(.applications) }
+            }
+            .padding(.horizontal, 2)
+
+            statusPillsRow
+        }
+    }
+
+    @ViewBuilder
+    private var statusPillsRow: some View {
+        let pills = HStack(spacing: 8) {
+            Button {
+                openPreferences(.general)
+            } label: {
+                Label(notificationTitle, systemImage: "bell")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(state.notifications.needsAttention ? .orange : Color.primary.opacity(0.75))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Capsule())
+                    .flowQuotaGlassPill()
+            }
+            .buttonStyle(.plain)
+            .help("前往通用设置管理本地通知")
+
+            Button { openPreferences(.history) } label: {
+                Label(state.connected && state.snapshotIsCurrent && state.categorySnapshot?.trafficAlertError == nil
+                      ? "预警 · \(state.categoryEvents.count)" : "预警未知",
+                      systemImage: "clock.arrow.circlepath")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Capsule())
+                    .flowQuotaGlassPill()
+            }
+            .buttonStyle(.plain)
+            .help("查看当天预警记录")
+        }
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) { pills }
+        } else {
+            pills
+        }
     }
 }

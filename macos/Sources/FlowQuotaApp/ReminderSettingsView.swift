@@ -4,10 +4,10 @@ struct ReminderSettingsView: View {
     let state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("预警设置").flowQuotaPageTitle()
-            SettingsSection(title: "系统通知") {
-                NotificationPermissionView(permission: state.notifications)
+            if state.notifications.needsAttention {
+                notificationNoticeBanner
             }
             if let policy = state.categoryPolicy {
                 TrafficAlertSettingsView(state: state, policy: policy)
@@ -26,5 +26,17 @@ struct ReminderSettingsView: View {
                     .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
             }
         }
+        .task { await state.notifications.refresh() }
+    }
+
+    private var notificationNoticeBanner: some View {
+        NotificationPermissionView(permission: state.notifications)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: FlowQuotaTheme.cardRadius, style: .continuous)
+                    .strokeBorder(Color.orange.opacity(0.24), lineWidth: 0.8)
+            )
     }
 }

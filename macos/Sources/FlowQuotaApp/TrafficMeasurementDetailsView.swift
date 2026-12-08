@@ -1,23 +1,19 @@
 import FlowQuotaCore
 import SwiftUI
 
-/// Compact diagnostics surface: live connections trigger, directional diff chips,
-/// collapsible minute counts, and raw process list.
+/// Compact diagnostics surface: directional diff chips, collapsible minute counts,
+/// and raw process list.
 struct TrafficMeasurementDetailsView: View {
     let state: AppState
     let edit: (ApplicationSnapshot) -> Void
-    @Environment(\.openLiveConnections) private var openConnections
 
     var body: some View {
         SettingsSection(title: "进程原始流量") {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Button("查看实时联网进程", systemImage: "point.3.connected.trianglepath.dotted") {
-                        openConnections?()
-                    }
-                    .settingsAction()
-                    .disabled(openConnections == nil)
-
+                    Text("物理接口与进程核对")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                     Spacer()
 
                     ForEach(UsageDirection.allCases) { direction in

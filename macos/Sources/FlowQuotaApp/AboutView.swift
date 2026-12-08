@@ -7,7 +7,7 @@ struct AboutView: View {
     private static let giteeTint = Color(red: 0.78, green: 0.11, blue: 0.14)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             heroCard
             projectLinksSection
             distributionSection

@@ -10,6 +10,7 @@ struct UpdateSettingsView: View {
         SettingsSection(title: "软件更新") {
             HStack(spacing: 12) {
                 Text("自动检查新版本")
+                    .font(.subheadline)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Toggle("自动检查新版本", isOn: Binding(
                     get: { updater.automaticChecks.enabled },

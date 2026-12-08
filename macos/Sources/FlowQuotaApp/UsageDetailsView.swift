@@ -2,24 +2,34 @@ import SwiftUI
 
 struct UsageDetailsView: View {
     let state: AppState
-    let showCharts: () -> Void
+    @Environment(\.openLiveConnections) private var openConnections
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center) {
+            HStack(alignment: .center, spacing: 10) {
                 Text("流量诊断").flowQuotaPageTitle()
                 Spacer()
-                Button(action: showCharts) { Label("用量图表", systemImage: "chart.pie") }
+                if state.connected {
+                    Button("实时连接", systemImage: "point.3.connected.trianglepath.dotted") {
+                        openConnections?()
+                    }
                     .settingsAction()
+                    .disabled(openConnections == nil)
+                    .help("查看当前正在联网的进程与域名")
+                }
             }
-            if MonitoringPresentation(state: state).showsFailureReason, let message = state.snapshot?.message {
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+            if !state.connected {
+                FlowQuotaEmptyState.disconnected(state: state)
+            } else {
+                if MonitoringPresentation(state: state).showsFailureReason, let message = state.snapshot?.message {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(.orange).textSelection(.enabled)
+                }
+                if let failure = state.categorySnapshot?.applicationError {
+                    Text(failure).font(.caption).foregroundStyle(.orange)
+                }
+                DailyTrafficOverview(state: state)
             }
-            if let failure = state.categorySnapshot?.applicationError {
-                Text(failure).font(.caption).foregroundStyle(.orange)
-            }
-            DailyTrafficOverview(state: state)
         }
     }
 }

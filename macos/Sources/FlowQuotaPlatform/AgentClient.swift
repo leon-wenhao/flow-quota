@@ -19,8 +19,8 @@ import ServiceManagement
             refreshApplication: { try await ApplicationRegistration.refresh() },
             register: { try service.register() },
             unregister: { try await service.unregister() },
-            verifyConnection: { _ = try await self.fetchSnapshot() },
-            startMonitoring: { try await self.requireAcknowledgement(.startMonitoring) },
+            verifyConnection: { try await self.verifyAgentReady() },
+            startMonitoring: { try await self.requireAcknowledgement(.startMonitoring, timeout: 10) },
             allowsReplacement: canReplaceReminderAgent)
         try await recovery.connect(startMonitoring: startMonitoring, replacingRegistration: replacingRegistration)
     }
@@ -61,10 +61,46 @@ import ServiceManagement
     }
 
     public func fetchSnapshot() async throws -> AgentSnapshot {
-        guard case .snapshot(let state) = try await send(.snapshot) else {
+        try await fetchSnapshot(timeout: 5)
+    }
+
+    func fetchSnapshot(timeout: TimeInterval) async throws -> AgentSnapshot {
+        guard case .snapshot(let state) = try await send(.snapshot, timeout: timeout) else {
             throw PlatformError.malformedReply
         }
         return state
+    }
+
+    /// Cold boots and fresh LaunchAgent registrations can take more than one
+    /// short XPC timeout while launchd spawns the helper and SQLite finishes
+    /// cross-day retention maintenance before resuming the XPC listener.
+    private func verifyAgentReady(attempts: Int = 3, timeout: TimeInterval = 8,
+                                  retryDelay: Duration = .seconds(1)) async throws {
+        try await Self.retryStartupProbe(attempts: attempts, retryDelay: retryDelay) {
+            _ = try await self.fetchSnapshot(timeout: timeout)
+        }
+    }
+
+    static func retryStartupProbe(attempts: Int = 3, retryDelay: Duration = .seconds(1),
+                                  probe: () async throws -> Void) async throws {
+        let limit = max(1, attempts)
+        for attempt in 1...limit {
+            try Task.checkCancellation()
+            do {
+                try await probe()
+                return
+            } catch let error as PlatformError where isTransientStartupFailure(error) {
+                guard attempt < limit else { throw error }
+                try await Task.sleep(for: retryDelay)
+            }
+        }
+    }
+
+    private static func isTransientStartupFailure(_ error: PlatformError) -> Bool {
+        switch error {
+        case .timeout, .connectionFailed: return true
+        case .unavailable, .malformedReply: return false
+        }
     }
 
     public func fetchApplicationTimeline(_ query: ApplicationTimelineQuery) async throws -> ApplicationUsageTimeline {
@@ -144,8 +180,8 @@ import ServiceManagement
         try await requireAcknowledgement(.stopProtection)
     }
 
-    func requireAcknowledgement(_ request: AgentRequest) async throws {
-        guard case .acknowledged = try await send(request) else {
+    func requireAcknowledgement(_ request: AgentRequest, timeout: TimeInterval = 5) async throws {
+        guard case .acknowledged = try await send(request, timeout: timeout) else {
             throw PlatformError.malformedReply
         }
     }
@@ -162,7 +198,7 @@ import ServiceManagement
         return appURL.appendingPathComponent("Contents/MacOS/FlowQuotaAgent")
     }
 
-    private func send(_ request: AgentRequest) async throws -> AgentReply {
+    private func send(_ request: AgentRequest, timeout: TimeInterval = 5) async throws -> AgentReply {
         let helper = try helperExecutable()
         // Security validation reads the executable from disk. Keep it off the UI
         // actor so a slow disk cannot freeze the quit progress window or polling UI.
@@ -189,7 +225,7 @@ import ServiceManagement
                     completion.fail("无法连接本地服务接口。")
                     return
                 }
-                completion.startTimeout()
+                completion.startTimeout(seconds: timeout)
                 proxy.perform(payload) { response, error in
                     if let error { completion.fail(error) }
                     else if let response, response.count <= AgentEndpoint.maximumMessageBytes {

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TrafficCategorySelection: View {
     let state: AppState
+    var glassStyle: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -13,7 +14,8 @@ struct TrafficCategorySelection: View {
                     set: { state.selectedTrafficCategory = $0 }
                 ),
                 title: { $0.title },
-                accessibilityLabel: "统计与提醒类别"
+                accessibilityLabel: "统计与提醒类别",
+                glassStyle: glassStyle
             )
             .frame(maxWidth: .infinity)
             .disabled(state.busy)

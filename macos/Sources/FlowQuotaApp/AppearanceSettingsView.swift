@@ -15,7 +15,7 @@ struct AppearanceSettingsView: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Text("外观").frame(maxWidth: .infinity, alignment: .leading)
+            Text("外观").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
             FlowQuotaSegmentedControl(
                 options: AppAppearancePreference.allCases,
                 selection: selection,

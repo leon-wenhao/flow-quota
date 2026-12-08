@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import SwiftUI
@@ -21,6 +22,9 @@ final class NotificationPermission {
         available && Self.offersRequest(for: status)
     }
     var canRequest: Bool { canOfferRequest && !requesting && !reading }
+    var needsAttention: Bool {
+        !available || canOfferRequest || status == .denied || alerts == .disabled || errorMessage != nil
+    }
 
     // Routine reads disable the existing button rather than remove it mid-refresh.
     static func offersRequest(for status: UNAuthorizationStatus?) -> Bool {
@@ -67,14 +71,22 @@ final class NotificationPermission {
 
 struct NotificationPermissionView: View {
     let permission: NotificationPermission
+    var compactLabel = false
     @State private var refreshRequest = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Label("本地通知", systemImage: "bell")
+                if compactLabel {
+                    Text("本地通知").font(.subheadline)
+                } else {
+                    Label("本地通知", systemImage: "bell").font(.subheadline)
+                }
                 Spacer()
-                Text(permission.description).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(permission.description)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(statusColor)
+                    .lineLimit(1)
                 if permission.available {
                     Button { refreshRequest += 1 } label: {
                         ZStack {
@@ -95,8 +107,17 @@ struct NotificationPermissionView: View {
                 Button("允许通知") { permission.request() }
                     .settingsAction(prominent: true).disabled(!permission.canRequest)
             } else if permission.status == .denied || permission.alerts == .disabled {
-                Label("请在系统设置的通知中开启提醒。", systemImage: "bell.slash")
-                    .font(.caption).foregroundStyle(.orange)
+                HStack(spacing: 10) {
+                    Label("请在系统设置的通知中开启提醒。", systemImage: "bell.slash")
+                        .font(.caption).foregroundStyle(.orange)
+                    Spacer(minLength: 0)
+                    Button("前往设置") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .settingsAction()
+                }
             }
             if let error = permission.errorMessage {
                 Label(error, systemImage: "exclamationmark.circle")
@@ -104,5 +125,12 @@ struct NotificationPermissionView: View {
             }
         }
         .task(id: refreshRequest) { await permission.refresh() }
+    }
+
+    private var statusColor: Color {
+        if !permission.available { return .secondary }
+        if permission.status == .denied || permission.alerts == .disabled { return .orange }
+        if permission.status == .authorized { return .secondary }
+        return .secondary
     }
 }

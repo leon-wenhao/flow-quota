@@ -17,28 +17,16 @@ struct PanelView: View {
                 FlowQuotaAppIcon().frame(width: 28, height: 28)
                 Text("Flow Quota").font(.headline)
                 Spacer()
-                if state.connected {
-                    Button { state.refreshOnce() } label: {
-                        ZStack {
-                            if state.manualRefreshing { ProgressView().controlSize(.small) }
-                            else { Image(systemName: "arrow.clockwise") }
-                        }
-                        .frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(FlowQuotaIconButtonStyle()).disabled(state.busy || state.manualRefreshing)
-                    .accessibilityLabel("刷新服务状态").help("刷新服务状态")
-                }
-                Button { openPreferences(.general) } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(FlowQuotaIconButtonStyle(emphasized: true)).accessibilityLabel("偏好设置").help("偏好设置")
+                headerActions
             }
             .padding(16)
             if state.connected {
-                TrafficCategorySelection(state: state)
+                TrafficCategorySelection(state: state, glassStyle: true)
                     .padding(.horizontal, 16).padding(.bottom, 12)
             }
             OverviewView(state: state, openPreferences: openPreferences, openApplication: openApplication)
                 .padding(.horizontal, 16).padding(.bottom, 12)
-            Divider()
+            FlowQuotaGlassDivider()
             let feedback = ServiceFeedbackPresentation(state: state)
             VStack(spacing: 6) {
                 if state.updater.availableVersion != nil {
@@ -72,8 +60,7 @@ struct PanelView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
         .frame(width: 360)
-        .background(.regularMaterial, in: Rectangle())
-        .overlay(Rectangle().strokeBorder(FlowQuotaTheme.border).allowsHitTesting(false))
+        .flowQuotaGlassPopoverSurface()
         .onAppear {
             guard !hasShownInstallationGuide, !InstallationLocation.isInApplications else { return }
             hasShownInstallationGuide = true
@@ -86,6 +73,30 @@ struct PanelView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("请将 Flow Quota.app 拖到 Applications 文件夹后再打开。若被系统拦截，请到系统设置 → 隐私与安全性中选择“仍要打开”。")
+        }
+    }
+
+    @ViewBuilder
+    private var headerActions: some View {
+        let buttons = HStack(spacing: 8) {
+            if state.connected {
+                Button { state.refreshOnce() } label: {
+                    ZStack {
+                        if state.manualRefreshing { ProgressView().controlSize(.small) }
+                        else { Image(systemName: "arrow.clockwise") }
+                    }
+                    .frame(width: 20, height: 20)
+                }
+                .buttonStyle(FlowQuotaGlassIconButtonStyle()).disabled(state.busy || state.manualRefreshing)
+                .accessibilityLabel("刷新服务状态").help("刷新服务状态")
+            }
+            Button { openPreferences(.general) } label: { Image(systemName: "gearshape") }
+                .buttonStyle(FlowQuotaGlassIconButtonStyle(emphasized: true)).accessibilityLabel("偏好设置").help("偏好设置")
+        }
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 8) { buttons }
+        } else {
+            buttons
         }
     }
 }

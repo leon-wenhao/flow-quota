@@ -55,9 +55,10 @@ struct FlowQuotaSegmentedControl<Option: Hashable>: View {
     @Binding var selection: Option
     let title: (Option) -> String
     var accessibilityLabel: String? = nil
+    var glassStyle: Bool = false
 
     var body: some View {
-        HStack(spacing: 3) {
+        let track = HStack(spacing: 3) {
             ForEach(options, id: \.self) { option in
                 Button {
                     selection = option
@@ -65,44 +66,73 @@ struct FlowQuotaSegmentedControl<Option: Hashable>: View {
                     Text(title(option))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(FlowQuotaSegmentButtonStyle(isSelected: selection == option))
+                .buttonStyle(FlowQuotaSegmentButtonStyle(isSelected: selection == option, glassStyle: glassStyle))
                 .modifier(FlowQuotaInteractionFeedback())
                 .accessibilityAddTraits(selection == option ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(FlowQuotaTheme.inputFill.opacity(0.78), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel ?? "选项")
+
+        if glassStyle {
+            track.flowQuotaGlassTrack()
+        } else {
+            track
+                .background(FlowQuotaTheme.inputFill.opacity(0.78), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(FlowQuotaTheme.border, lineWidth: 0.8)
+                )
+        }
     }
 }
 
 private struct FlowQuotaSegmentButtonStyle: ButtonStyle {
     let isSelected: Bool
+    var glassStyle: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        let isDark = colorScheme == .dark
+        let base = configuration.label
             .font(.subheadline.weight(isSelected ? .semibold : .medium))
             .foregroundStyle(isSelected ? Color.primary : FlowQuotaTheme.muted)
             .frame(minHeight: 26)
-            // Hit testing must include the expanded option, including transparent unselected padding.
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .background(
-                isSelected ? AnyShapeStyle(FlowQuotaTheme.accent.opacity(0.12)) : AnyShapeStyle(Color.clear),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(FlowQuotaTheme.accent.opacity(0.2), lineWidth: 0.8)
-                }
-            }
             .opacity(configuration.isPressed ? 0.72 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+
+        if glassStyle {
+            base
+                .contentShape(Capsule())
+                .background {
+                    if isSelected {
+                        if #available(macOS 26.0, *) {
+                            Capsule()
+                                .fill(Color.clear)
+                                .glassEffect(.regular.interactive(), in: Capsule())
+                        } else {
+                            Capsule()
+                                .fill(isDark ? Color.white.opacity(0.20) : Color.white.opacity(0.84))
+                                .shadow(color: Color.black.opacity(isDark ? 0.22 : 0.07), radius: 3, y: 1)
+                        }
+                    }
+                }
+        } else {
+            base
+                // Hit testing must include the expanded option, including transparent unselected padding.
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(
+                    isSelected ? AnyShapeStyle(FlowQuotaTheme.accent.opacity(0.12)) : AnyShapeStyle(Color.clear),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(FlowQuotaTheme.accent.opacity(0.2), lineWidth: 0.8)
+                    }
+                }
+        }
     }
 }
 

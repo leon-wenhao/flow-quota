@@ -23,7 +23,7 @@ final class XPCCompletion: @unchecked Sendable {
         return true
     }
 
-    func startTimeout() {
+    func startTimeout(seconds: TimeInterval = 5) {
         let timer = DispatchWorkItem { [weak self] in
             self?.resolve(.failure(PlatformError.timeout))
         }
@@ -31,7 +31,7 @@ final class XPCCompletion: @unchecked Sendable {
         guard result == nil else { lock.unlock(); return }
         self.timer = timer
         lock.unlock()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timer)
+        DispatchQueue.global().asyncAfter(deadline: .now() + max(0.1, seconds), execute: timer)
     }
 
     func failConnection(_ message: String) { resolve(.failure(PlatformError.connectionFailed(message))) }
