@@ -116,13 +116,20 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
             popover.delegate = self
             popover.behavior = .applicationDefined
             popover.animates = false
+            host.sizingOptions = .preferredContentSize
             popover.contentViewController = host
             popover.contentSize = host.view.fittingSize
             panel = popover
         }
         panelAnchor = button
         panelPresentationID = UUID()
-        panel?.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if let contentView = panel?.contentViewController?.view {
+            panel?.contentSize = contentView.fittingSize
+        }
+        // NSStatusBarButton is flipped (isFlipped == true), so .maxY is its bottom
+        // edge below the menu bar; .minY anchors to the top of the screen on macOS 26+.
+        let preferredEdge: NSRectEdge = button.isFlipped ? .maxY : .minY
+        panel?.show(relativeTo: button.bounds, of: button, preferredEdge: preferredEdge)
         panel?.contentViewController?.view.window?.makeKey()
         if panel?.isShown == true { startPanelDismissal() }
     }
