@@ -72,7 +72,9 @@ public struct ClashUsageBreakdown: Codable, Sendable, Equatable {
             for source in sources {
                 try source.validate()
                 guard source.identified else { continue }
-                guard source.id != unknownID else { throw ClashBreakdownError.invalid }
+                guard source.id != unknownID, source.id != ReconciledTrafficBreakdown.unidentifiedID else {
+                    throw ClashBreakdownError.invalid
+                }
                 let old = named[source.id]
                 guard old == nil || old?.name == source.name else { throw ClashBreakdownError.invalid }
                 named[source.id] = ClashUsageSource(id: source.id, name: source.name,
@@ -114,12 +116,19 @@ public struct ClashUsageBreakdown: Codable, Sendable, Equatable {
     /// Deterministic largest-remainder integer scaling so scaled values sum exactly to `target`.
     public static func scaleProportionally(_ values: [Int64], total: Int64, target: Int64) -> [Int64] {
         guard !values.isEmpty, total > 0, target > 0 else { return values.map { _ in 0 } }
-        guard total > target else { return values }
+        var positiveSum: UInt64 = 0
+        for value in values where value > 0 {
+            let (next, overflow) = positiveSum.addingReportingOverflow(UInt64(value))
+            guard !overflow else { return values.map { _ in 0 } }
+            positiveSum = next
+        }
+        guard positiveSum > 0 else { return values.map { _ in 0 } }
+        let denom = max(UInt64(total), positiveSum)
+        let tgt = UInt64(target)
+        guard denom > tgt else { return values.map { max(0, $0) } }
         var scaled = [Int64](repeating: 0, count: values.count)
         var remainders: [(index: Int, remainder: UInt64)] = []
         remainders.reserveCapacity(values.count)
-        let denom = UInt64(total)
-        let tgt = UInt64(target)
         var assigned: Int64 = 0
         for (index, value) in values.enumerated() where value > 0 {
             let product = UInt64(value).multipliedFullWidth(by: tgt)
@@ -153,7 +162,8 @@ public struct ClashUsageBreakdown: Codable, Sendable, Equatable {
         for source in sources {
             try source.validate()
             let old = result[source.id]
-            guard old == nil || (old?.name == source.name && old?.identified == source.identified) else {
+            // Allow mid-day display name updates for the same (id, identified); reject identified flips.
+            guard old == nil || old?.identified == source.identified else {
                 throw ClashBreakdownError.invalid
             }
             let next = ClashUsageSource(id: source.id, name: source.name,

@@ -63,6 +63,19 @@ public struct BudgetBalance: Equatable, Sendable {
     public let chargedBytes: Int64
 }
 
+/// Capacity outcome from a Clash minute source write. Overflowing new sources or
+/// rows are skipped without rolling back updates to already-known sources.
+public struct ClashSourceWriteOutcome: Sendable, Equatable {
+    public let droppedSources: Int
+    public let rowLimitReached: Bool
+    public var hasCapacityLimit: Bool { droppedSources > 0 || rowLimitReached }
+
+    public init(droppedSources: Int = 0, rowLimitReached: Bool = false) {
+        self.droppedSources = droppedSources
+        self.rowLimitReached = rowLimitReached
+    }
+}
+
 func checkedAdd(_ left: Int64, _ right: Int64) throws -> Int64 {
     let (result, overflow) = left.addingReportingOverflow(right)
     guard !overflow else { throw StoreError.overflow }

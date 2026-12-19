@@ -63,8 +63,8 @@ struct NettopParser {
             throw error("nettop 计数字段无效。")
         }
         let name = parts.dropLast(3).joined(separator: ",")
-        guard let pidText = name.split(separator: ".").last,
-              let pid = Int32(pidText), pid > 0,
+        guard let dot = name.lastIndex(of: "."), dot > name.startIndex,
+              let pid = Int32(name[name.index(after: dot)...]), pid > 0,
               pids.insert(pid).inserted, counters.count < Self.maximumFrameRows else {
             throw error("nettop 进程标识重复、无效或数量过多。")
         }

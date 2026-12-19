@@ -5,6 +5,7 @@ import FlowQuotaCore
 /// One actor owns the connection; callers submit batches, never write per packet.
 public actor QuotaStore {
     var trafficAlertSummaryCache: [String: TrafficAlertEvent] = [:]
+    var clashCapacityCache = ClashCapacityCache()
     let database: SQLiteConnection
     let clock: @Sendable () -> Date
     private let calendarOverride: Calendar?
@@ -100,14 +101,16 @@ public actor QuotaStore {
     /// Additive measured traffic outside the lease path; never double-submit lease
     /// bytes here. Over-limit reality is retained. Negative/overflowing deltas fail.
     public func recordUsage(appKey: String, day: String, uploadedBytes: Int64,
-                            downloadedBytes: Int64) throws {
+                            downloadedBytes: Int64, category: TrafficCategory = .metered) throws {
         try validateAppKey(appKey)
         try StoreDay.validate(day)
         let delta = try validateDeltas(uploadedBytes, downloadedBytes)
         try database.transaction {
             try requireApplication(appKey)
-            _ = try checkedAdd(balance(appKey: appKey, day: day).chargedBytes, delta)
-            try addUsage(appKey: appKey, day: day, upload: uploadedBytes, download: downloadedBytes)
+            if category == .metered {
+                _ = try checkedAdd(balance(appKey: appKey, day: day).chargedBytes, delta)
+            }
+            try addUsage(appKey: appKey, day: day, upload: uploadedBytes, download: downloadedBytes, category: category)
         }
     }
 
@@ -143,6 +146,7 @@ public actor QuotaStore {
             }
         }
         trafficAlertSummaryCache.removeAll()
+        clashCapacityCache.clear()
         // secure_delete clears freed cells; truncating WAL removes pre-purge frames.
         // Readers may delay checkpointing, so do not mark maintenance complete on busy.
         guard try database.scalar("PRAGMA wal_checkpoint(TRUNCATE)") == 0 else {

@@ -31,7 +31,7 @@ import Testing
         #expect(context.coordinator.request(systemReply: { reply = $0 }) == .terminateLater)
         await context.waitForStop()
         #expect(reply == nil)
-        #expect(context.coordinator.request() == .terminateLater)
+        #expect(context.coordinator.request() == .terminateCancel)
         context.client.stopGate?.resume()
         await context.waitForCompletion()
         #expect(reply == true)

@@ -29,18 +29,35 @@ extension QuotaStore {
               applicationObservedAt != nil || observedApplicationKeys.isEmpty else {
             throw StoreError.configuration("应用分钟观测身份必须属于同一采样批次")
         }
+        let cal = calendar
         let applicationMinute: Int64?
         if let applicationObservedAt {
-            guard try StoreDay.label(at: applicationObservedAt, calendar: calendar) == day else {
+            guard try StoreDay.label(at: applicationObservedAt, calendar: cal) == day else {
                 throw StoreError.configuration("应用分钟观测日期必须与批次一致")
             }
             applicationMinute = try StoreDay.milliseconds(applicationObservedAt) / 60_000 * 60_000
         } else { applicationMinute = nil }
         try database.transaction {
+            var mergedKeys: [String] = []
+            var mergedIncrements: [String: UsageIncrement] = [:]
             for increment in increments {
-                let delta = try validateDeltas(increment.uploadedBytes, increment.downloadedBytes)
+                _ = try validateDeltas(increment.uploadedBytes, increment.downloadedBytes)
                 try registerApplication(increment.identity)
                 let key = increment.identity.key
+                if let existing = mergedIncrements[key] {
+                    let upload = try checkedAdd(existing.uploadedBytes, increment.uploadedBytes)
+                    let download = try checkedAdd(existing.downloadedBytes, increment.downloadedBytes)
+                    _ = try checkedAdd(upload, download)
+                    mergedIncrements[key] = UsageIncrement(identity: increment.identity,
+                        uploadedBytes: upload, downloadedBytes: download)
+                } else {
+                    mergedKeys.append(key)
+                    mergedIncrements[key] = increment
+                }
+            }
+            for key in mergedKeys {
+                guard let increment = mergedIncrements[key] else { continue }
+                let delta = try validateDeltas(increment.uploadedBytes, increment.downloadedBytes)
                 if category == .metered {
                     _ = try checkedAdd(balance(appKey: key, day: day).chargedBytes, delta)
                 }

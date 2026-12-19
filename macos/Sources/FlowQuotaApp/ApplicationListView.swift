@@ -101,7 +101,7 @@ struct ApplicationListView: View {
                     .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
                     .disabled(openConnections == nil)
                     .help("查看当前正在联网的进程与域名")
-                    Button("按用量排序", systemImage: "arrow.down") { order.sortByUsage(state.applicationUsageItems) }
+                    Button("按用量排序", systemImage: "arrow.down") { order.sortByUsage(allItems) }
                         .flowQuotaTextAction().font(.caption).foregroundStyle(.secondary)
                         .help("按当前用量重新排序；后台刷新保留应用位置")
                 }
@@ -147,15 +147,25 @@ struct ApplicationListView: View {
                 }
             }
         }
-        .onAppear { order.reconcile(state.applicationUsageItems) }
-        .onChange(of: state.applicationUsageItems.map(\.id)) { _, _ in order.reconcile(state.applicationUsageItems) }
+        .onAppear { order.reconcile(allItems) }
+        .onChange(of: allItems.map(\.id)) { _, _ in order.reconcile(allItems) }
         // Polling updates values without implicit row movement or transition animations.
         .transaction { $0.animation = nil }
     }
 
     @ViewBuilder private var emptyState: some View {
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !keyword.isEmpty {
+        if !state.snapshotIsCurrent {
+            FlowQuotaEmptyState(
+                symbol: "clock.arrow.circlepath",
+                tint: .orange,
+                title: "数据已过期",
+                description: "服务快照已过期，点击刷新以同步最新流量数据。",
+                actionTitle: "刷新状态",
+                actionSymbol: "arrow.clockwise",
+                actionDisabled: state.busy || state.manualRefreshing
+            ) { state.refreshOnce() }
+        } else if !keyword.isEmpty {
             FlowQuotaEmptyState(
                 symbol: "magnifyingglass",
                 tint: .secondary,

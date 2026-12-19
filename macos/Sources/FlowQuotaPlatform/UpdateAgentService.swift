@@ -23,8 +23,10 @@ extension AgentClient: UpdateAgentService {
 
     public func unregisterForUpdate() async throws {
         let service = SMAppService.agent(plistName: AgentEndpoint.launchAgentPlist)
-        if service.status != .notRegistered { try await service.unregister() }
-        guard service.status == .notRegistered else {
+        if service.status != .notRegistered && service.status != .notFound {
+            try await service.unregister()
+        }
+        guard service.status == .notRegistered || service.status == .notFound else {
             throw PlatformError.unavailable("后台服务尚未完成注销，不能替换应用。")
         }
     }

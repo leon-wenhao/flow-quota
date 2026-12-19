@@ -59,17 +59,38 @@ struct LiveConnectionsPresentationTests {
     @Test func closingCancelsInFlightRequestAndDiscardsItsLateReply() async throws {
         let (state, client, model) = try await fixture()
         client.holdLiveConnections = true
+        defer { client.resumeLiveConnections() }
         model.read(state: state)
-        await waitUntil { client.liveConnectionGate != nil }
+        await waitUntil { client.hasHeldLiveConnections }
         let id = try #require(client.liveConnectionRequests.first)
         model.clear(state: state)
         await waitUntil { client.cancelledLiveConnectionRequests.contains(id) }
-        client.liveConnectionGate?.resume()
-        client.liveConnectionGate = nil
+        client.resumeLiveConnections()
         await Task.yield()
         #expect(model.snapshot == nil)
         #expect(model.groups.isEmpty)
         #expect(!model.reading)
+    }
+
+    @Test func invalidationDuringRefreshPurgesMemoryAndStopsAutoRefresh() async throws {
+        let (state, client, model) = try await fixture()
+        model.read(state: state)
+        await waitUntil { !model.reading }
+        #expect(model.snapshot != nil)
+        #expect(!model.groups.isEmpty)
+        model.autoRefresh = true
+        client.holdLiveConnections = true
+        defer { client.resumeLiveConnections() }
+        model.read(state: state, preserveExisting: true)
+        await waitUntil { client.hasHeldLiveConnections }
+        state.selectedTrafficCategory = .metered
+        client.resumeLiveConnections()
+        await waitUntil { !model.reading }
+        #expect(model.snapshot == nil)
+        #expect(model.groups.isEmpty)
+        #expect(model.recentDeltas.isEmpty)
+        #expect(!model.autoRefresh)
+        #expect(model.error != nil)
     }
 
     @Test func wrongCategoryAndSourceReadFailuresStayVisible() async throws {
@@ -100,6 +121,8 @@ struct LiveConnectionsPresentationTests {
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.setContentSize(NSSize(width: CGFloat(width), height: 640))
+        host.frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: 640)
         defer { model.clear(state: state); window.close() }
         window.orderFront(nil)
         try await Task.sleep(for: .milliseconds(50))
@@ -112,6 +135,9 @@ struct LiveConnectionsPresentationTests {
         let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: image)
         let data = try #require(image.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: "/tmp/flow-quota-live-connections-\(dark ? "dark" : "light")-\(width).png"))
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flow-quota-live-connections-\(dark ? "dark" : "light")-\(width)-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: outputURL) }
+        try data.write(to: outputURL)
     }
 }

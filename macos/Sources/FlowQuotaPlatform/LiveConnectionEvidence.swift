@@ -11,12 +11,18 @@ public struct LiveConnectionEvidence: Sendable {
         self.row = row
         if let path = row.processPath, path.hasPrefix("/"),
            !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) {
-            let url = URL(fileURLWithPath: path).standardizedFileURL
-            // nettop already returns the resolved outer bundle path; Clash may
-            // return a nested helper executable. Both retain the same app key.
-            let identity = url.pathExtension == "app"
-                ? AppIdentity(key: "app:" + url.path, name: row.processName)
-                : ProcessIdentityResolver.identity(executable: url)
+            let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+            // Resolve symlinks and outermost .app consistently with ProcessIdentityResolver.
+            let resolved = ProcessIdentityResolver.identity(executable: url)
+            let identity: AppIdentity
+            if url.pathExtension == "app",
+               resolved.key == ("app:" + url.path).precomposedStringWithCanonicalMapping,
+               !row.processName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                identity = AppIdentity(key: resolved.key,
+                    name: DisplayTextBounds.truncateUTF8(row.processName, maximumUTF8Bytes: 200))
+            } else {
+                identity = resolved
+            }
             application = SystemProcessClassification(identity: identity).category == .application ? identity : nil
         } else {
             application = nil

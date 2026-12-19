@@ -85,6 +85,12 @@ final class AppState {
     }
     var unavailableReason: String {
         if !networkUnavailableReason.isEmpty { return networkUnavailableReason }
+        if let appError = categorySnapshot?.applicationError {
+            return appError.isEmpty ? "当前应用用量读取失败，暂不可修改规则。" : appError
+        }
+        if selectedTrafficCategory != .metered && categorySnapshot == nil {
+            return "当前服务未提供\(selectedTrafficCategory.title)数据，请刷新后再修改。"
+        }
         return ""
     }
     var networkUnavailableReason: String {

@@ -3,14 +3,25 @@ import FlowQuotaCore
 
 /// Presentation only. All rule conversions stay in integer bytes, with decimal MB/GB.
 enum UsageFormatter {
-    static func bytes(_ value: Int64?) -> String {
-        guard let value, value >= 0 else { return "未知" }
+    private static let byteFormatterKey = "FlowQuota.UsageFormatter.byteCountFormatter"
+
+    private static func sharedByteFormatter() -> ByteCountFormatter {
+        let dictionary = Thread.current.threadDictionary
+        if let existing = dictionary[byteFormatterKey] as? ByteCountFormatter {
+            return existing
+        }
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         formatter.allowedUnits = [.useBytes, .useKB, .useMB, .useGB, .useTB, .usePB, .useEB]
         formatter.includesActualByteCount = false
         formatter.zeroPadsFractionDigits = false
-        return formatter.string(fromByteCount: value)
+        dictionary[byteFormatterKey] = formatter
+        return formatter
+    }
+
+    static func bytes(_ value: Int64?) -> String {
+        guard let value, value >= 0 else { return "未知" }
+        return sharedByteFormatter().string(fromByteCount: value)
     }
 
     /// Compact decimal units for the menu bar only; full units remain in the

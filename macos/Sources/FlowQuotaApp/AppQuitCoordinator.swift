@@ -35,7 +35,7 @@ import CoreServices
             // deferred reply rather than being cancelled by the earlier request.
             if self.systemReply == nil { self.systemReply = systemReply }
             if !confirmingFailure { showProgress() }
-            return self.systemReply == nil ? .terminateCancel : .terminateLater
+            return systemReply == nil ? .terminateCancel : .terminateLater
         }
         guard !state.busy else {
             state.reportError("操作尚未结束。请等待服务确认后再退出。")

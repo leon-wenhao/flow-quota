@@ -65,7 +65,7 @@ import Testing
     let client = FakeAgentClient(date: Date().addingTimeInterval(-30), network: .expensive)
     let state = AppState(client: client)
     await state.refresh()
-    #expect(state.networkName == "网络未连接")
+    #expect(state.networkName == "状态已过期")
     #expect(!state.hotspotMarked)
     #expect(state.showsHotspotControl)
     #expect(!state.canConfigureNetwork)

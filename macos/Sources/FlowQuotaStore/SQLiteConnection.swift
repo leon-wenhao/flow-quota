@@ -87,6 +87,26 @@ final class SQLiteConnection {
         }
     }
 
+    /// Re-entrant read snapshot for multi-query consistency without blocking writers.
+    func readTransaction<T>(_ body: () throws -> T) throws -> T {
+        guard let handle else { throw StoreError.closed }
+        guard sqlite3_get_autocommit(handle) != 0 else { return try body() }
+        try execute("BEGIN DEFERRED")
+        do {
+            let result = try body()
+            try execute("COMMIT")
+            return result
+        } catch {
+            let original = error
+            do { try execute("ROLLBACK") }
+            catch {
+                throw StoreError.rollbackFailed(original: String(describing: original),
+                                               rollback: String(describing: error))
+            }
+            throw original
+        }
+    }
+
     private func prepare(_ sql: String, _ bindings: [SQLValue]) throws -> SQLiteStatement {
         guard let handle else { throw StoreError.closed }
         return try SQLiteStatement(connection: handle, sql: sql, bindings: bindings)
@@ -150,6 +170,7 @@ final class SQLiteStatement {
     }
 
     func integer(_ index: Int32) -> Int64 { sqlite3_column_int64(handle, index) }
+    func isInteger(_ index: Int32) -> Bool { sqlite3_column_type(handle, index) == SQLITE_INTEGER }
     func optionalInteger(_ index: Int32) -> Int64? {
         sqlite3_column_type(handle, index) == SQLITE_NULL ? nil : integer(index)
     }
@@ -158,6 +179,8 @@ final class SQLiteStatement {
     }
     func text(_ index: Int32) -> String {
         guard let value = sqlite3_column_text(handle, index) else { return "" }
-        return String(cString: value)
+        let count = Int(sqlite3_column_bytes(handle, index))
+        guard count > 0 else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: value, count: count), as: UTF8.self)
     }
 }

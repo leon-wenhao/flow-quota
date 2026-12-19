@@ -38,14 +38,20 @@ struct TrafficMeasurementDetailsView: View {
 
                 LazyVStack(spacing: 0) {
                     ForEach(state.applications) { app in
+                        let known = state.knownUsage(app)
                         let details = ApplicationUsageDetails(
-                            totalBytes: state.knownUsage(app),
+                            totalBytes: known,
                             uploadedBytes: app.usage.uploadedBytes,
                             downloadedBytes: app.usage.downloadedBytes,
-                            directBytes: app.usage.totalBytes,
+                            directBytes: known ?? 0,
                             clashBytes: 0
                         )
-                        ApplicationRow(application: app, details: details, totalInterfaceBytes: state.totalUsage) { edit(app) }
+                        ApplicationRow(
+                            application: app,
+                            details: details,
+                            totalInterfaceBytes: state.totalUsage,
+                            thresholdUsage: known
+                        ) { edit(app) }
                         if app.id != state.applications.last?.id {
                             Divider().opacity(0.6)
                         }
@@ -74,7 +80,7 @@ struct TrafficMeasurementDetailsView: View {
                                 HStack {
                                     Text(source.name).lineLimit(1)
                                     Spacer()
-                                    Text(UsageFormatter.bytes(source.uploadedBytes + source.downloadedBytes)).monospacedDigit()
+                                    Text(UsageFormatter.bytes(UsageFormatter.total([source.uploadedBytes, source.downloadedBytes]))).monospacedDigit()
                                 }
                                 .font(.caption)
                             }

@@ -169,3 +169,93 @@ func giteeFeedRejectsUnsupportedArchitecture(architecture: String) async {
     #expect(app.errorMessage == nil)
     #expect(!app.checking)
 }
+
+@MainActor private final class PreflightGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [CheckedContinuation<UpdateSourcePreflight.Outcome, Never>] = []
+    func wait() async -> UpdateSourcePreflight.Outcome {
+        await withCheckedContinuation { continuation in
+            lock.withLock { continuations.append(continuation) }
+        }
+    }
+    var count: Int { lock.withLock { continuations.count } }
+    func resumeFirst(with outcome: UpdateSourcePreflight.Outcome) {
+        let next: CheckedContinuation<UpdateSourcePreflight.Outcome, Never>? = lock.withLock {
+            continuations.isEmpty ? nil : continuations.removeFirst()
+        }
+        next?.resume(returning: outcome)
+    }
+    func resumeAll(with outcome: UpdateSourcePreflight.Outcome) {
+        let all: [CheckedContinuation<UpdateSourcePreflight.Outcome, Never>] = lock.withLock {
+            let copy = continuations
+            continuations.removeAll()
+            return copy
+        }
+        for continuation in all { continuation.resume(returning: outcome) }
+    }
+}
+
+@MainActor @Test func replacedInFlightPreflightCannotOverwriteNewerCheck() async throws {
+    let suite = "flowquota-gen-test-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let gate = PreflightGate()
+    defer { gate.resumeAll(with: .cancelled) }
+    let app = AppUpdater(defaults: defaults,
+                          githubFeedURL: { URL(string: "https://github.com/leon-wenhao/flow-quota/appcast.xml")! },
+                          preflight: { _ in await gate.wait() })
+    app.beginSourceCheck(manual: false)
+    let firstTask = app.sourceTask
+    while gate.count < 1 { await Task.yield() }
+    app.beginSourceCheck(manual: true)
+    let secondTask = app.sourceTask
+    while gate.count < 2 { await Task.yield() }
+    // Even if the first cancelled preflight finishes later with .cancelled or .timedOut,
+    // it must not clear `checking` or switch sources for the active second check.
+    gate.resumeFirst(with: .cancelled)
+    await firstTask?.value
+    #expect(app.checking)
+    #expect(app.sources.manual)
+    #expect(app.sources.source == "GitHub")
+    gate.resumeFirst(with: .reachable)
+    await secondTask?.value
+    #expect(app.sources.source == "GitHub")
+    #expect(app.checking)
+    #expect(app.errorMessage == nil)
+}
+
+@MainActor @Test func cancelledGiteeResolveCannotOverwriteNewerSourceCheck() async throws {
+    let suite = "flowquota-gitee-gen-test-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let giteeGate = PreflightGate()
+    defer { giteeGate.resumeAll(with: .cancelled) }
+    let firstPreflight = PreflightGate()
+    defer { firstPreflight.resumeAll(with: .cancelled) }
+    let app = AppUpdater(defaults: defaults, giteeFeed: {
+        _ = await giteeGate.wait()
+        return URL(string: "https://gitee.com/Leon-wh/flow-quota/feed.xml")!
+    }, githubFeedURL: { URL(string: "https://github.com/leon-wenhao/flow-quota/appcast.xml")! }, preflight: { _ in
+        await firstPreflight.wait()
+    })
+    app.beginSourceCheck(manual: false)
+    while firstPreflight.count < 1 { await Task.yield() }
+    firstPreflight.resumeFirst(with: .timedOut)
+    while giteeGate.count < 1 { await Task.yield() }
+    let giteeTask = app.sourceTask
+    // Start a brand-new check while Gitee resolution is still in-flight.
+    app.beginSourceCheck(manual: true)
+    let secondTask = app.sourceTask
+    while firstPreflight.count < 1 { await Task.yield() }
+    // Finishing the cancelled Gitee task must not overwrite the newer GitHub check.
+    giteeGate.resumeFirst(with: .reachable)
+    await giteeTask?.value
+    #expect(app.sources.source == "GitHub")
+    #expect(app.sources.feedURL == nil)
+    #expect(app.checking)
+    #expect(app.errorMessage == nil)
+    firstPreflight.resumeFirst(with: .reachable)
+    await secondTask?.value
+    #expect(app.sources.source == "GitHub")
+    #expect(app.sources.feedURL == nil)
+}

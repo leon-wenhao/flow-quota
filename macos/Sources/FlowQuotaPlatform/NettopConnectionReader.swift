@@ -47,7 +47,6 @@ public final class NettopConnectionReader: @unchecked Sendable {
     }
 
     func read() throws -> LiveConnectionBatch {
-        let capturedAt = Date()
         let deadline = SamplingClock.nowNanoseconds + timeoutNanoseconds
         let terminal = try SamplerTerminal()
         defer {
@@ -71,6 +70,7 @@ public final class NettopConnectionReader: @unchecked Sendable {
         do {
             try terminal.writer.close()
             var data = Data()
+            var outputTruncated = false
             var buffer = [UInt8](repeating: 0, count: 16_384)
             while true {
                 try Task.checkCancellation()
@@ -86,8 +86,14 @@ public final class NettopConnectionReader: @unchecked Sendable {
                 if count < 0, errno == EINTR { continue }
                 if count == 0 || (count < 0 && errno == EIO) { break }
                 guard count > 0 else { throw PlatformError.unavailable("读取 nettop 连接失败。") }
-                guard data.count + count <= NettopConnectionParser.maximumOutputBytes else { throw LiveConnectionError.invalid }
-                data.append(contentsOf: buffer.prefix(count))
+                let remaining = NettopConnectionParser.maximumOutputBytes - data.count
+                if remaining > 0 {
+                    let take = min(remaining, count)
+                    data.append(contentsOf: buffer.prefix(take))
+                    if take < count { outputTruncated = true }
+                } else {
+                    outputTruncated = true
+                }
             }
             try Task.checkCancellation()
             // EOF means the child has closed its terminal; exit is reaped before responding.
@@ -95,7 +101,10 @@ public final class NettopConnectionReader: @unchecked Sendable {
             guard process.terminationStatus == 0 else {
                 throw PlatformError.unavailable("nettop 连接读取失败（退出状态 \(process.terminationStatus)）；可能受系统可见性或权限限制。")
             }
-            return try NettopConnectionParser.parse(data, capturedAt: capturedAt, deadline: deadline)
+            // Capture timestamp after subprocess completes so newly spawned processes seen by nettop are not rejected.
+            let capturedAt = Date()
+            return try NettopConnectionParser.parse(data, capturedAt: capturedAt, deadline: deadline,
+                                                    truncatedInput: outputTruncated)
         } catch {
             let original = error
             do { try exit.stopAndWait(process) }

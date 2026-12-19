@@ -43,17 +43,16 @@ struct MihomoDestinationResolver {
         guard labels.count > 2 else { return destination }
         let last = labels[labels.count - 1]
         let secondLast = labels[labels.count - 2]
-        let twoLevelSuffixes: Set<String> = [
-            "co.uk", "org.uk", "ac.uk", "gov.uk",
-            "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn",
-            "com.hk", "net.hk", "org.hk", "edu.hk",
-            "com.tw", "net.tw", "org.tw", "edu.tw",
-            "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
-            "com.au", "net.au", "org.au", "edu.au",
-            "com.sg", "com.br", "co.kr", "co.in"
+        // Generic registry second-level labels under 2-letter ISO ccTLDs (strictly structural, no brand list).
+        let secondLevelRegistryLabels: Set<Substring> = [
+            "co", "com", "net", "org", "gov", "edu", "ac", "mil",
+            "ne", "or", "go", "gr", "ed", "id", "me", "sch",
+            "nhs", "plc", "ltd", "gob", "gouv", "ind", "inf",
+            "nom", "pro", "res", "rec", "web", "biz", "info",
+            "int", "gen", "asn", "firm", "store", "arts", "med", "nic"
         ]
-        let tail = "\(secondLast).\(last)"
-        let keepCount = (twoLevelSuffixes.contains(tail) && labels.count >= 3) ? 3 : 2
+        let isTwoLevelCCTLD = last.count == 2 && secondLevelRegistryLabels.contains(secondLast)
+        let keepCount = (isTwoLevelCCTLD && labels.count >= 3) ? 3 : 2
         return ClashDestination(kind: .domain, value: labels.suffix(keepCount).joined(separator: "."))
     }
 

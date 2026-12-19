@@ -9,6 +9,7 @@ extension AgentRuntime {
         interfaceAccumulator.reset()
         interfaceAlertWindow.reset()
         interfaceSampledAt = nil
+        interfaceSampledUptime = nil
         interfaceMessage = "接口采集正在启动；首帧只建基线，不回填历史应用用量。"
         interfaceTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -30,6 +31,7 @@ extension AgentRuntime {
             interfaceAccumulator.reset()
             interfaceAlertWindow.reset()
             interfaceSampledAt = nil
+            interfaceSampledUptime = nil
             interfaceMessage = "当前网络未知；保留两类今日接口用量，不分配新增流量。"
             return
         }
@@ -37,6 +39,7 @@ extension AgentRuntime {
             interfaceAccumulator.reset()
             interfaceAlertWindow.reset()
             interfaceSampledAt = nil
+            interfaceSampledUptime = nil
             if case .unavailable(let reason) = path.interfaceSelection {
                 interfaceMessage = reason.message + "已有今日总量保留，本段流量未知。"
             }
@@ -47,6 +50,14 @@ extension AgentRuntime {
             // Retention must still run if nettop attribution and the UI are absent.
             try await pruneIfNeeded(day: day)
             guard generation == samplingGeneration, !Task.isCancelled else { return }
+            guard try LocalDay.key(for: Date(), in: .current) == day else {
+                interfaceAccumulator.reset()
+                interfaceAlertWindow.reset()
+                interfaceSampledAt = nil
+                interfaceSampledUptime = nil
+                interfaceMessage = "采样期间跨日，已丢弃本段并等待新一天基线。"
+                return
+            }
             let counter = try interfaceReader.read(interfaceIndex: index)
             guard counter.interfaceIndex == index else {
                 throw InterfaceCounterError.interfaceUnavailable(index)
@@ -55,6 +66,7 @@ extension AgentRuntime {
                 interfaceAccumulator.reset()
                 interfaceAlertWindow.reset()
                 interfaceSampledAt = nil
+                interfaceSampledUptime = nil
                 interfaceMessage = "读取期间网络发生变化，已丢弃本段并重建基线。"
                 return
             }
@@ -73,11 +85,13 @@ extension AgentRuntime {
                 interfaceAccumulator.reset()
                 interfaceAlertWindow.reset()
                 interfaceSampledAt = nil
+                interfaceSampledUptime = nil
                 interfaceMessage = "网络已切换；保留已提交总量，后续重新建立接口基线。"
                 return
             }
             interfaceAccumulator = next
             interfaceSampledAt = now
+            interfaceSampledUptime = samplingTime()
             interfaceSampledCategory = category
             await evaluateInterfaceAlerts(day: day, uploaded: delta.uploadedBytes, downloaded: delta.downloadedBytes,
                 continuous: !delta.rebaselined, pathGeneration: path.generation, generation: generation,
@@ -93,13 +107,17 @@ extension AgentRuntime {
             interfaceAccumulator.reset()
             interfaceAlertWindow.reset()
             interfaceSampledAt = nil
+            interfaceSampledUptime = nil
             interfaceMessage = "接口总量暂不可用：\(error.localizedDescription) 已有今日总量保留，本段流量未知。"
         }
     }
 
     func interfaceStatusMessage(at now: Date) -> String {
-        if let last = interfaceSampledAt, now.timeIntervalSince(last) > 8, interfaceTask != nil {
-            return "接口采样已过期；仅显示之前保存的今日总量，间断流量未知。"
+        if let lastUptime = interfaceSampledUptime, interfaceTask != nil {
+            let current = samplingTime()
+            if current >= lastUptime, current - lastUptime > 8_000_000_000 {
+                return "接口采样已过期；仅显示之前保存的今日总量，间断流量未知。"
+            }
         }
         return interfaceMessage
     }

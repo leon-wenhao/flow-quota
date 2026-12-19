@@ -38,8 +38,15 @@ extension AgentRuntime {
                 liveConnectionID = nil
             }
         }
-        let batches = await task.value
-        guard !task.isCancelled else { throw CancellationError() }
+        let batches = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard !task.isCancelled, !Task.isCancelled else {
+            if lastLiveConnectionRead == now { lastLiveConnectionRead = nil }
+            throw CancellationError()
+        }
         let end = Date()
         let current = observeNetwork()
         guard generation == samplingGeneration, monitoring == .collecting,

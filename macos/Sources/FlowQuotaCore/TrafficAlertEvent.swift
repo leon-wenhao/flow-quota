@@ -57,6 +57,7 @@ public struct TrafficAlertEvent: Codable, Sendable, Equatable, Identifiable {
             scheduledAt: try v.decodeIfPresent(Date.self, forKey: .scheduledAt),
             applications: try v.decodeIfPresent(TrafficAlertApplications.self, forKey: .applications),
             applicationSummary: try v.decodeIfPresent(String.self, forKey: .applicationSummary))
+        try validate()
     }
 
     public func summaryOnly() -> Self {
@@ -67,7 +68,11 @@ public struct TrafficAlertEvent: Codable, Sendable, Equatable, Identifiable {
     }
 
     public func validate() throws {
-        try applications?.validate()
+        _ = try validateAndEncodeApplications()
+    }
+
+    public func validateAndEncodeApplications() throws -> Data? {
+        let encodedApplications = try applications?.validatedJSONData()
         if kind == .applicationBurst, let items = applications?.items, !items.isEmpty {
             guard items.count == 1, items[0].id == sourceKey, items[0].totalBytes == observedBytes else {
                 throw TrafficAlertError.invalidEvent
@@ -80,7 +85,7 @@ public struct TrafficAlertEvent: Codable, Sendable, Equatable, Identifiable {
               !sourceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               sourceName.utf8.count <= 256, !sourceName.contains("\0"),
               sourceKey.utf8.count <= 2048, !sourceKey.contains("\0"),
-              sourceKey == sourceKey.precomposedStringWithCanonicalMapping,
+              sourceKey.utf8.elementsEqual(sourceKey.precomposedStringWithCanonicalMapping.utf8),
               (kind == .applicationBurst) == !sourceKey.isEmpty,
               observedBytes >= thresholdBytes, thresholdBytes > 0, policyVersion > 0,
               occurredAt.timeIntervalSince1970.isFinite, occurredAt.timeIntervalSince1970 > 0,
@@ -89,5 +94,6 @@ public struct TrafficAlertEvent: Codable, Sendable, Equatable, Identifiable {
                : (60...900).contains(windowSeconds) && (1...windowSeconds).contains(observedSeconds)) else {
             throw TrafficAlertError.invalidEvent
         }
+        return encodedApplications
     }
 }

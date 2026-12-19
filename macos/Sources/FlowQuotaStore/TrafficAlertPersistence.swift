@@ -5,13 +5,15 @@ extension QuotaStore {
     /// Returns true only for a new durable event. Exact UUID retries return false
     /// even after ACK; conflicting payloads throw. Stale/off rules are suppressed.
     public func recordTrafficAlert(_ event: TrafficAlertEvent) throws -> Bool {
-        try TrafficAlertRecord.validate(event)
+        let encodedApplications = try TrafficAlertRecord.validateAndEncode(event)
         let id = try TrafficAlertRecord.identifier(event.id)
         let occurred = try TrafficAlertRecord.milliseconds(event.occurredAt)
+        let cal = calendar
         return try database.transaction {
-            let today = try StoreDay.label(at: clock(), calendar: calendar)
+            let today = try StoreDay.label(at: clock(), calendar: cal)
             guard event.day == today else { throw StoreError.inactiveDay }
-            guard try StoreDay.label(at: event.occurredAt, calendar: calendar) == today else {
+            guard try StoreDay.label(at: event.occurredAt, calendar: cal) == today,
+                  try StoreDay.label(at: TrafficAlertRecord.date(occurred), calendar: cal) == today else {
                 throw TrafficAlertError.invalidEvent
             }
             if let previous = try trafficAlert(id: id) {
@@ -40,7 +42,7 @@ extension QuotaStore {
             }
             try database.execute("""
                 INSERT INTO traffic_alert_events (\(TrafficAlertRecord.columns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, try TrafficAlertRecord.bindings(event))
+                """, try TrafficAlertRecord.bindings(event, encodedApplications: encodedApplications))
             return true
         }
     }
@@ -85,18 +87,20 @@ extension QuotaStore {
     /// One store-actor read freezes the latest committed daily attribution. It
     /// never converts attribution into interface usage or backfills older events.
     public func dailyAlertApplications(day: String, category: TrafficCategory, observedAt: Date) throws -> TrafficAlertApplications {
-        guard try hasApplicationUsage(day: day, category: category) else {
-            return .unavailable("预警触发时尚未观测到当天应用用量。")
+        try database.readTransaction {
+            guard try hasApplicationUsage(day: day, category: category) else {
+                return .unavailable("预警触发时尚未观测到当天应用用量。")
+            }
+            let rows = try snapshot(day: day, category: category).filter { $0.usage.totalBytes > 0 }
+                .sorted { $0.usage.totalBytes == $1.usage.totalBytes ? $0.id < $1.id : $0.usage.totalBytes > $1.usage.totalBytes }
+            let applications = TrafficAlertApplications(items: rows.prefix(128).map {
+                TrafficAlertApplication(identity: $0.identity, uploadedBytes: $0.usage.uploadedBytes,
+                                        downloadedBytes: $0.usage.downloadedBytes)
+            }, observedAt: observedAt, omittedCount: max(0, rows.count - 128))
+            let resolved = applications.resolvingClash(try dailyClashBreakdown(day: day, category: category)?.sources ?? [])
+            try resolved.validate()
+            return resolved
         }
-        let rows = try snapshot(day: day, category: category).filter { $0.usage.totalBytes > 0 }
-            .sorted { $0.usage.totalBytes == $1.usage.totalBytes ? $0.id < $1.id : $0.usage.totalBytes > $1.usage.totalBytes }
-        let applications = TrafficAlertApplications(items: rows.prefix(128).map {
-            TrafficAlertApplication(identity: $0.identity, uploadedBytes: $0.usage.uploadedBytes,
-                                    downloadedBytes: $0.usage.downloadedBytes)
-        }, observedAt: observedAt, omittedCount: max(0, rows.count - 128))
-        let resolved = applications.resolvingClash(try dailyClashBreakdown(day: day, category: category)?.sources ?? [])
-        try resolved.validate()
-        return resolved
     }
 
     func trafficAlert(id: String) throws -> TrafficAlertEvent? {

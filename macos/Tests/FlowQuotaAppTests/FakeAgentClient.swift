@@ -9,10 +9,21 @@ import Testing
     var state: AgentSnapshot
     var fetchFails = false
     var liveConnectionResult: LiveConnectionSnapshot?
-    var liveConnectionGate: CheckedContinuation<Void, Never>?
+    private var liveConnectionGates: [UUID: CheckedContinuation<Void, Never>] = [:]
+    var hasHeldLiveConnections: Bool { !liveConnectionGates.isEmpty }
     var holdLiveConnections = false
     var liveConnectionRequests: [UUID] = []
     var cancelledLiveConnectionRequests: [UUID] = []
+
+    func resumeLiveConnections(id: UUID? = nil) {
+        if let id {
+            liveConnectionGates.removeValue(forKey: id)?.resume()
+        } else {
+            let pending = Array(liveConnectionGates.values)
+            liveConnectionGates.removeAll()
+            for continuation in pending { continuation.resume() }
+        }
+    }
     var saveFails = false
     var stopFails = false
     var holdStop = false
@@ -49,7 +60,11 @@ import Testing
     func repairDevelopmentAgent() async throws {}
     func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot {
         liveConnectionRequests.append(id)
-        if holdLiveConnections { await withCheckedContinuation { liveConnectionGate = $0 } }
+        if holdLiveConnections {
+            await withCheckedContinuation { continuation in
+                liveConnectionGates[id] = continuation
+            }
+        }
         guard let liveConnectionResult else { throw PlatformError.unavailable("test live read failure") }
         return liveConnectionResult
     }

@@ -39,11 +39,21 @@ public struct ReconciliationDiagnostics: Codable, Sendable, Equatable {
     public let remainderMinutes: Int
     public let conflictedMinutes: Int
     public let sourceOnlyMinutes: Int
+    public let normalizedMinutes: Int
 
-    public init(remainderMinutes: Int, conflictedMinutes: Int, sourceOnlyMinutes: Int) {
+    public init(remainderMinutes: Int, conflictedMinutes: Int, sourceOnlyMinutes: Int, normalizedMinutes: Int = 0) {
         self.remainderMinutes = remainderMinutes
         self.conflictedMinutes = conflictedMinutes
         self.sourceOnlyMinutes = sourceOnlyMinutes
+        self.normalizedMinutes = normalizedMinutes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.remainderMinutes = try container.decode(Int.self, forKey: .remainderMinutes)
+        self.conflictedMinutes = try container.decode(Int.self, forKey: .conflictedMinutes)
+        self.sourceOnlyMinutes = try container.decode(Int.self, forKey: .sourceOnlyMinutes)
+        self.normalizedMinutes = try container.decodeIfPresent(Int.self, forKey: .normalizedMinutes) ?? 0
     }
 }
 
@@ -75,8 +85,9 @@ public struct ReconciledTrafficBreakdown: Codable, Sendable, Equatable {
         self.diagnostics = diagnostics
     }
 
-    /// Resolves each minute independently. A source overage in either direction
-    /// invalidates the whole minute, preserving the physical parent as unknown.
+    /// Resolves each minute independently. Valid source overages are normalized
+    /// proportionally to the physical parent; invalid data or identity conflicts
+    /// preserve the physical parent as unknown.
     public static func resolve(interfaceMinutes: [InterfaceUsageMinute],
                                processMinutes: [ApplicationUsageBucket],
                                clashMinutes: [ClashMinuteUsage]) throws -> Self {
@@ -95,17 +106,20 @@ public struct ReconciledTrafficBreakdown: Codable, Sendable, Equatable {
         let interfaces = try validatedInterfaces(interfaceMinutes)
         let processes = Dictionary(grouping: processMinutes, by: \.startMilliseconds)
         let children = Dictionary(grouping: clashMinutes, by: \.minute)
-        var identities: [String: String] = [:]
+        var identities: [String: (kind: ReconciledTrafficSourceKind, appKey: String?)] = [:]
+        var latestNames: [String: String] = [:]
         var output: [ApplicationUsageBucket] = []
         var conflictCount = 0
         var unknownMinutes = 0
+        var normalizedMinutes = 0
         var notices: [String] = []
-        var orphanSourceMinutes = Set(processes.keys)
+        var orphanSourceMinutes = Set(processes.keys).union(children.keys)
         for parent in interfaces {
             orphanSourceMinutes.remove(parent.minuteStartMilliseconds)
             let sources: [ReconciledTrafficSource]
             let usedUpload: Int64
             let usedDownload: Int64
+            var minuteNormalized = false
             do {
                 let records = processes[parent.minuteStartMilliseconds] ?? []
                 guard records.allSatisfy({ $0.sampleCount > 0 && $0.uploadedBytes >= 0 && $0.downloadedBytes >= 0
@@ -116,10 +130,13 @@ public struct ReconciledTrafficBreakdown: Codable, Sendable, Equatable {
                     sources: children[parent.minuteStartMilliseconds] ?? [])
                 if let notice = resolved.notice { notices.append(notice) }
                 let merged = sorted(try mergeSources(resolved.rows))
-                guard merged.allSatisfy({ identities[$0.id] == nil || identities[$0.id] == $0.name }) else { throw BreakdownError.invalid }
+                guard merged.allSatisfy({ source in
+                    identities[source.id].map { $0.kind == source.kind && $0.appKey == source.appKey } ?? true
+                }) else { throw BreakdownError.invalid }
                 let rawUpload = try merged.reduce(Int64(0)) { try add($0, $1.uploadedBytes) }
                 let rawDownload = try merged.reduce(Int64(0)) { try add($0, $1.downloadedBytes) }
                 if rawUpload > parent.uploadedBytes || rawDownload > parent.downloadedBytes {
+                    minuteNormalized = true
                     let scaledUploads = rawUpload > parent.uploadedBytes
                         ? ClashUsageBreakdown.scaleProportionally(merged.map(\.uploadedBytes), total: rawUpload, target: parent.uploadedBytes)
                         : merged.map(\.uploadedBytes)
@@ -143,33 +160,59 @@ public struct ReconciledTrafficBreakdown: Codable, Sendable, Equatable {
                     upload: parent.uploadedBytes, download: parent.downloadedBytes))
                 continue
             }
-            for source in sources { identities[source.id] = source.name }
-            output += sources.compactMap { source in
-                guard source.uploadedBytes > 0 || source.downloadedBytes > 0 else { return nil }
-                return row(from: source, minute: parent.minuteStartMilliseconds)
+            if minuteNormalized { normalizedMinutes += 1 }
+            for source in sources {
+                identities[source.id] = (source.kind, source.appKey)
+                if source.kind != .unidentified {
+                    latestNames[source.id] = source.name
+                }
             }
-            let remainderUpload = parent.uploadedBytes - usedUpload
-            let remainderDownload = parent.downloadedBytes - usedDownload
-            if remainderUpload > 0 || remainderDownload > 0 || sources.isEmpty {
-                unknownMinutes += 1
+            var emitted = false
+            var unknownUpload = parent.uploadedBytes - usedUpload
+            var unknownDownload = parent.downloadedBytes - usedDownload
+            let hasInterfaceRemainder = unknownUpload > 0 || unknownDownload > 0
+            for source in sources {
+                if source.kind == .unidentified {
+                    unknownUpload += source.uploadedBytes
+                    unknownDownload += source.downloadedBytes
+                    continue
+                }
+                guard source.uploadedBytes > 0 || source.downloadedBytes > 0 else { continue }
+                emitted = true
+                output.append(row(from: source, minute: parent.minuteStartMilliseconds))
+            }
+            if hasInterfaceRemainder { unknownMinutes += 1 }
+            if unknownUpload > 0 || unknownDownload > 0 || !emitted {
                 output.append(unknownRow(minute: parent.minuteStartMilliseconds,
-                    upload: remainderUpload, download: remainderDownload))
+                    upload: unknownUpload, download: unknownDownload))
             }
         }
 
+        let normalizedRows = output.map { bucket -> ApplicationUsageBucket in
+            let key = bucket.clashSourceID.map { "clash:" + $0 } ?? bucket.appKey.map { "application:" + $0 }
+            if let key, let latest = latestNames[key], latest != bucket.name {
+                return ApplicationUsageBucket(appKey: bucket.appKey, name: latest,
+                    startMilliseconds: bucket.startMilliseconds, uploadedBytes: bucket.uploadedBytes,
+                    downloadedBytes: bucket.downloadedBytes, sampleCount: bucket.sampleCount,
+                    clashSourceID: bucket.clashSourceID)
+            }
+            return bucket
+        }
+
         notices += [
-            conflictCount > 0 ? "有\(conflictCount)个分钟的来源无效、身份冲突或超过接口父项，已整分钟保留为其他未识别。" : nil,
+            conflictCount > 0 ? "有\(conflictCount)个分钟的来源无效或存在身份冲突，已整分钟保留为其他未识别。" : nil,
             unknownMinutes > 0 ? "有\(unknownMinutes)个分钟存在未能可靠归属的接口余量。" : nil,
             orphanSourceMinutes.isEmpty ? nil : "有\(orphanSourceMinutes.count)个分钟只有进程证据而没有对应接口父项，原始证据保留在计量详情。"
         ].compactMap { $0 }
-        return ReconciledTrafficMinuteResult(rows: output.sorted { $0.id < $1.id },
+        return ReconciledTrafficMinuteResult(rows: normalizedRows.sorted { $0.id < $1.id },
             notice: notices.isEmpty ? nil : Array(Set(notices)).sorted().joined(separator: " "),
             diagnostics: ReconciliationDiagnostics(remainderMinutes: unknownMinutes,
-                conflictedMinutes: conflictCount, sourceOnlyMinutes: orphanSourceMinutes.count))
+                conflictedMinutes: conflictCount, sourceOnlyMinutes: orphanSourceMinutes.count,
+                normalizedMinutes: normalizedMinutes))
     }
 
     public static func unknown(upload: Int64, download: Int64) -> ReconciledTrafficSource {
-        ReconciledTrafficSource(id: unidentifiedID, name: unidentifiedName, kind: .unidentified,
+        ReconciledTrafficSource(id: "clash:" + unidentifiedID, name: unidentifiedName, kind: .unidentified,
             uploadedBytes: upload, downloadedBytes: download)
     }
 

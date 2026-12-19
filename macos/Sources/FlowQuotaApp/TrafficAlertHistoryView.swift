@@ -65,19 +65,21 @@ struct TrafficAlertHistoryView: View {
                 Button("收起记录") { showAll = false }
                     .settingsAction()
             }
-            Button(showAll ? "刷新记录" : "查看全部", systemImage: showAll ? "arrow.clockwise" : "list.bullet") {
+            Button {
                 loadAll()
+            } label: {
+                HStack(spacing: 5) {
+                    if loading {
+                        ProgressView().controlSize(.mini).frame(width: 12, height: 12)
+                    } else {
+                        Image(systemName: showAll ? "arrow.clockwise" : "list.bullet")
+                    }
+                    Text(showAll ? "刷新记录" : "查看全部")
+                }
             }
             .settingsAction()
             .disabled(loading || !state.connected || !state.snapshotIsCurrent)
             .accessibilityLabel(showAll ? "刷新当天全部记录" : "加载当天全部记录")
-            .overlay(alignment: .leading) {
-                if loading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .offset(x: -24)
-                }
-            }
         }
     }
 
@@ -96,15 +98,20 @@ struct TrafficAlertHistoryView: View {
 
     private func loadAll() {
         guard !loading else { return }
+        let category = state.selectedTrafficCategory
         loading = true
-        state.clearMessages()
         Task { @MainActor in
             defer { loading = false }
             do {
-                loaded = try await state.loadTodayTrafficAlerts()
+                let result = try await state.loadTodayTrafficAlerts()
+                guard state.selectedTrafficCategory == category else { return }
+                loaded = result
                 loadedDay = AppState.localDay()
                 showAll = true
+            } catch is CancellationError {
+                // Switching category or closing the view cancels the fetch quietly.
             } catch {
+                guard state.selectedTrafficCategory == category else { return }
                 state.reportError("无法读取当天记录：\(error.localizedDescription)")
             }
         }

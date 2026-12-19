@@ -26,17 +26,18 @@ public struct UpdateResumeRecord: Codable, Equatable, Sendable {
 
 public struct UpdateResumeStore {
     public static let suiteName = "local.flowquota.update-recovery"
-    private let defaults: UserDefaults
+    private let defaults: UserDefaults?
     private let key = "pendingInstallation"
 
-    public init(defaults: UserDefaults = UserDefaults(suiteName: suiteName)!) {
+    public init(defaults: UserDefaults? = UserDefaults(suiteName: suiteName)) {
         self.defaults = defaults
     }
 
-    public var hasPendingInstallation: Bool { defaults.object(forKey: key) != nil }
+    public var hasPendingInstallation: Bool { defaults?.object(forKey: key) != nil }
 
     public func read() throws -> UpdateResumeRecord? {
-        guard hasPendingInstallation else { return nil }
+        let defaults = try requireDefaults()
+        guard defaults.object(forKey: key) != nil else { return nil }
         guard let data = defaults.data(forKey: key) else {
             throw PlatformError.unavailable("更新恢复标记损坏，请保持暂停并清除恢复标记。")
         }
@@ -44,16 +45,25 @@ public struct UpdateResumeStore {
     }
 
     public func save(_ record: UpdateResumeRecord) throws {
+        let defaults = try requireDefaults()
         defaults.set(try JSONEncoder().encode(record), forKey: key)
-        try flush()
+        try flush(defaults)
     }
 
     public func clear() throws {
+        let defaults = try requireDefaults()
         defaults.removeObject(forKey: key)
-        try flush()
+        try flush(defaults)
     }
 
-    private func flush() throws {
+    private func requireDefaults() throws -> UserDefaults {
+        guard let defaults else {
+            throw PlatformError.unavailable("无法打开更新恢复偏好存储，安装交接已停止。")
+        }
+        return defaults
+    }
+
+    private func flush(_ defaults: UserDefaults) throws {
         // This small handoff must reach preferences before another process starts.
         guard defaults.synchronize() else {
             throw PlatformError.unavailable("无法保存更新恢复状态，安装交接已停止。")

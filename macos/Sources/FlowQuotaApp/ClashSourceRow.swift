@@ -65,5 +65,6 @@ struct ClashSourceRow: View {
             }
             .font(.caption).textSelection(.enabled).padding(16).frame(width: 320)
         }
+        .onDisappear { showsDetails = false }
     }
 }

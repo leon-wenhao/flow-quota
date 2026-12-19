@@ -38,7 +38,8 @@ struct MihomoTimelineTests {
         _ = try sample(&accumulator, bytes: 9_000, second: 120)
         #expect(accumulator.sourceIncrements.isEmpty)
         _ = try sample(&accumulator, bytes: 9_000, second: 122)
-        #expect(accumulator.sourceIncrements.first?.uploadedBytes == 0)
+        // Idle 0-byte keep-alive frames must not consume DB or alert window caps.
+        #expect(accumulator.sourceIncrements.isEmpty)
         _ = try sample(&accumulator, bytes: 10_000, second: 124, category: nil)
         #expect(accumulator.sourceIncrements.isEmpty)
     }

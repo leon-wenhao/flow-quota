@@ -21,6 +21,10 @@ struct UsageDetailsView: View {
             if !state.connected {
                 FlowQuotaEmptyState.disconnected(state: state)
             } else {
+                if !state.snapshotIsCurrent {
+                    Label("数据已过期，请点击右上角刷新按钮同步最新数据。", systemImage: "clock.arrow.circlepath")
+                        .font(.caption).foregroundStyle(.orange)
+                }
                 if MonitoringPresentation(state: state).showsFailureReason, let message = state.snapshot?.message {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange).textSelection(.enabled)

@@ -14,11 +14,12 @@ func settingsScrollGeometryStaysFixedAcrossOperationFeedback(page: PreferencesNa
     let state = AppState(client: client, scheduler: FakeReminderScheduler())
     await state.refresh()
     let host = NSHostingView(rootView: PreferencesWindowView(state: state, navigation: settingsNavigation(page)))
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 680),
+    let height: CGFloat = page == .reminders ? 620 : 680
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: height),
                           styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
-    host.frame = NSRect(x: 0, y: 0, width: 860, height: 680)
+    host.frame = NSRect(x: 0, y: 0, width: 860, height: height)
     defer { window.close() }
     await settleFeedbackLayout(host)
     let scroll = try #require(findScrollView(host))

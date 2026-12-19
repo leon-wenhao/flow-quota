@@ -27,7 +27,6 @@ struct PanelView: View {
             OverviewView(state: state, openPreferences: openPreferences, openApplication: openApplication)
                 .padding(.horizontal, 16).padding(.bottom, 12)
             FlowQuotaGlassDivider()
-            let feedback = ServiceFeedbackPresentation(state: state)
             VStack(spacing: 6) {
                 if state.updater.availableVersion != nil {
                     Button { openPreferences(.about) } label: {
@@ -36,9 +35,7 @@ struct PanelView: View {
                     }
                     .settingsAction(prominent: true)
                 }
-                if feedback.working || (state.connected ? feedback.hasError : state.errorMessage != nil) {
-                    ServiceFeedback(state: state)
-                }
+                ServiceFeedback(state: state)
                 HStack(spacing: 10) {
                     if state.connected {
                         Button { openPreferences(.applications) } label: {

@@ -35,7 +35,7 @@ import Foundation
             result.append(Entry(title: "等待通知授权", detail: "等待系统通知授权；尚未确认授权结果。"))
         }
         if let notice = state.notice {
-            result.append(Entry(title: notice.hasPrefix("流量预警配置已持久化") ? "预警已保存" : "操作已完成", detail: notice))
+            result.append(Entry(title: notice.contains("流量预警配置已持久化") ? "预警已保存" : "操作已完成", detail: notice))
         }
         entries = result
         working = !result.contains(where: \.isError) && (state.busy || state.notifications.requesting)

@@ -14,7 +14,11 @@ public struct LiveConnection: Codable, Sendable, Equatable, Identifiable {
     public let uploadedBytes: Int64
     public let downloadedBytes: Int64
 
-    public var totalBytes: Int64 { uploadedBytes + downloadedBytes }
+    public var totalBytes: Int64 {
+        let (sum, overflow) = uploadedBytes.addingReportingOverflow(downloadedBytes)
+        if overflow { return uploadedBytes < 0 ? .min : .max }
+        return sum
+    }
 
     public init(id: String, processName: String, pid: Int32? = nil, processPath: String? = nil,
                 connection: String? = nil, destination: String? = nil, host: String? = nil,

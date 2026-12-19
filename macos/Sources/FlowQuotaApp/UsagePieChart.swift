@@ -22,7 +22,7 @@ enum PieHoverSelection {
     }
 
     static func slice(at value: Double, data: UsagePieData) -> UsagePieSlice? {
-        guard value.isFinite, value >= 0, value < Double(data.totalBytes) else { return nil }
+        guard let totalBytes = data.totalBytes, value.isFinite, value >= 0, value < Double(totalBytes) else { return nil }
         var upper: Double = 0
         for slice in data.slices {
             upper += Double(slice.bytes)
@@ -42,7 +42,10 @@ struct UsagePieChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.subheadline.weight(.semibold))
-            if data.totalBytes == 0 {
+            if data.totalBytes == nil {
+                Text("流量数据异常").font(.caption).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, minHeight: chartHeight)
+            } else if data.totalBytes == 0 {
                 Text("已观测用量为 0 B").font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: chartHeight)
             } else {

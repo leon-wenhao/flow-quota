@@ -12,16 +12,25 @@ struct TopUsageListView: View {
         return "暂无用量记录"
     }
 
+    private var sourceIssues: [String] {
+        guard state.connected, state.snapshotIsCurrent else { return [] }
+        return [
+            state.categorySnapshot?.applicationError,
+            state.trafficBreakdownError.map { "来源核对异常：\($0)" },
+            state.clashSourceFailure
+        ].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("用量排行").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                if state.trafficBreakdownError != nil {
+                if !sourceIssues.isEmpty {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption2)
                         .foregroundStyle(.orange)
-                        .help("来源核对异常，详情见流量诊断")
+                        .help(sourceIssues.joined(separator: "\n") + "\n详情见流量诊断")
                 }
             }
             if items.isEmpty {

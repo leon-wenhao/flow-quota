@@ -36,3 +36,23 @@ import UserNotifications
     #expect(!NotificationPermission.offersRequest(for: .denied))
     #expect(!NotificationPermission.offersRequest(for: nil))
 }
+
+@MainActor @Test func categoryPrefixedTrafficAlertNoticeUsesSavedAlertTitle() {
+    let state = AppState(client: FakeAgentClient(), scheduler: FakeReminderScheduler())
+    state.reportNotice("手机热点流量预警配置已持久化；短时窗口重新积累。")
+    let presentation = ServiceFeedbackPresentation(state: state)
+    #expect(presentation.title == "预警已保存")
+    #expect(!presentation.hasError)
+}
+
+@MainActor @Test func disconnectedConnectionAndNotificationErrorsStayVisibleInFeedback() async {
+    let client = FakeAgentClient()
+    client.fetchFails = true
+    let state = AppState(client: client, scheduler: FakeReminderScheduler())
+    await state.refresh()
+    #expect(!state.connected)
+    let presentation = ServiceFeedbackPresentation(state: state)
+    #expect(presentation.hasError)
+    #expect(presentation.title == "服务连接异常")
+    #expect(presentation.detail.contains("test connection failure"))
+}

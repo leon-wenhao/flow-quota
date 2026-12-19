@@ -38,6 +38,7 @@ public struct TrafficCategorySnapshot: Codable, Sendable {
     public let interfaceMessage: String
     public let trafficAlertPolicy: TrafficAlertPolicy
     public let trafficAlertEvents: [TrafficAlertEvent]
+    public let trafficAlertTotalCount: Int?
     /// Nil on older services; empty on v6 before the first measured interval.
     public let interfaceUsageMinutes: [InterfaceUsageMinute]?
     /// Current-session controller diagnostics. Durable display sources are separate.
@@ -53,7 +54,7 @@ public struct TrafficCategorySnapshot: Codable, Sendable {
                 sampledAt: Date?, interfaceUsage: InterfaceUsage?, interfaceSampledAt: Date?,
                 interfaceMessage: String, trafficAlertPolicy: TrafficAlertPolicy,
                 trafficAlertEvents: [TrafficAlertEvent], interfaceUsageMinutes: [InterfaceUsageMinute]? = nil,
-                mihomoProxy: MihomoProxySnapshot? = nil, clashBreakdown: ClashUsageBreakdown? = nil, clashSourceError: String? = nil, clashSourceObservations: [ClashUsageSource]? = nil, reconciledTraffic: ReconciledTrafficBreakdown? = nil, reconciledTrafficError: String? = nil, applicationError: String? = nil, trafficAlertError: String? = nil) {
+                mihomoProxy: MihomoProxySnapshot? = nil, clashBreakdown: ClashUsageBreakdown? = nil, clashSourceError: String? = nil, clashSourceObservations: [ClashUsageSource]? = nil, reconciledTraffic: ReconciledTrafficBreakdown? = nil, reconciledTrafficError: String? = nil, applicationError: String? = nil, trafficAlertError: String? = nil, trafficAlertTotalCount: Int? = nil) {
         self.applicationError = applicationError
         self.trafficAlertError = trafficAlertError
         self.category = category
@@ -65,6 +66,7 @@ public struct TrafficCategorySnapshot: Codable, Sendable {
         self.interfaceMessage = interfaceMessage
         self.trafficAlertPolicy = trafficAlertPolicy
         self.trafficAlertEvents = trafficAlertEvents
+        self.trafficAlertTotalCount = trafficAlertTotalCount
         self.interfaceUsageMinutes = interfaceUsageMinutes
         self.mihomoProxy = mihomoProxy
         self.clashBreakdown = clashBreakdown

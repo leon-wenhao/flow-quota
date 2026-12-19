@@ -3,7 +3,8 @@ import Foundation
 
 extension AppState {
     var networkName: String {
-        guard connected, snapshotIsCurrent else { return "网络未连接" }
+        guard connected else { return "网络未连接" }
+        guard snapshotIsCurrent else { return "状态已过期" }
         switch snapshot?.network {
         case .expensive: return "手机热点"
         case .hotspot: return "手机热点（手动）"
@@ -27,5 +28,26 @@ extension AppState {
     var trafficAlertWarning: String? {
         guard connected, snapshotIsCurrent, let message = snapshot?.trafficAlertMessage else { return nil }
         return TrafficAlertDiagnostics.warning(issues: snapshot?.trafficAlertDiagnostics, legacyMessage: message)
+    }
+
+    /// Combines monitoring, alert, application-query, and Clash-source errors
+    /// so no single failure silently shadows another in the menu bar overview.
+    var overviewWarning: String? {
+        guard connected, snapshotIsCurrent else { return nil }
+        var issues: [String] = []
+        let monitoring = MonitoringPresentation(state: self)
+        if monitoring.showsFailureReason, let message = snapshot?.message, !message.isEmpty {
+            issues.append(message)
+        }
+        if let alertWarning = trafficAlertWarning, !alertWarning.isEmpty, !issues.contains(alertWarning) {
+            issues.append(alertWarning)
+        }
+        if let appError = categorySnapshot?.applicationError, !appError.isEmpty, !issues.contains(appError) {
+            issues.append(appError)
+        }
+        if let clashError = clashSourceFailure, !clashError.isEmpty, !issues.contains(clashError) {
+            issues.append(clashError)
+        }
+        return issues.isEmpty ? nil : issues.joined(separator: "；")
     }
 }

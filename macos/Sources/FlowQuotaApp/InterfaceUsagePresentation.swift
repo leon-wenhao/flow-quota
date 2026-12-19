@@ -46,7 +46,18 @@ extension AppState {
     }
 
     var interfaceMenuHelp: String {
-        "Flow Quota · \(selectedTrafficCategory.title)：\(UsageFormatter.bytes(totalUsage))\n\(interfaceUsageReason)"
+        var lines = [
+            "Flow Quota · \(selectedTrafficCategory.title)：\(UsageFormatter.bytes(totalUsage))",
+            interfaceUsageReason
+        ]
+        if connected && snapshotIsCurrent
+            && (interfaceUsageIsPreserved || !interfaceUsageAvailable || snapshot?.monitoring != .collecting) {
+            let service = interfaceServiceMessage
+            if !service.isEmpty && service != interfaceUsageReason {
+                lines.append(service)
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var interfaceSampleIsCurrent: Bool {

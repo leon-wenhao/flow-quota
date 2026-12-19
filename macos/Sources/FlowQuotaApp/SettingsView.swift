@@ -84,7 +84,7 @@ struct SettingsView: View {
     }
 
     private var networkClassification: some View {
-        DisclosureGroup("当前网络标记") {
+        DisclosureGroup("网络分类修正") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Text("当前网络")

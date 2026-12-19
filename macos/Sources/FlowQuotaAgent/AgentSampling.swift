@@ -5,11 +5,15 @@ import FlowQuotaStore
 
 extension AgentRuntime {
     func startMonitoring() async {
+        guard !shuttingDown else { return }
         if samplingTask != nil || interfaceTask != nil {
-            let lastActivity = sampledAt ?? samplingStartedAt ?? Date()
-            guard monitoring == .failed || Date().timeIntervalSince(lastActivity) > 12 else { return }
+            let currentUptime = samplingTime()
+            let stale = (sampledUptime ?? samplingStartedUptime).map {
+                currentUptime >= $0 && currentUptime - $0 > 12_000_000_000
+            } ?? false
+            guard monitoring == .failed || stale else { return }
             await stopMonitoring()
-            guard samplingTask == nil, interfaceTask == nil else { return }
+            guard !shuttingDown, samplingTask == nil, interfaceTask == nil else { return }
         }
         resetTrafficAlertWindows()
         samplingGeneration &+= 1
@@ -18,7 +22,9 @@ extension AgentRuntime {
         sampler = source
         accumulator.reset()
         sampledAt = nil
+        sampledUptime = nil
         samplingStartedAt = Date()
+        samplingStartedUptime = samplingTime()
         monitoring = .unavailable
         monitoringMessage = "采集正在启动；首帧只建立基线，不补算启动前流量。"
         startInterfaceSampling(generation: generation)
@@ -50,11 +56,15 @@ extension AgentRuntime {
         pauseMihomoSampling()
         let stoppedInterfaceTask = interfaceTask
         interfaceAccumulator.reset()
+        interfaceSampledAt = nil
+        interfaceSampledUptime = nil
         interfaceMessage = "接口采集已暂停；保留今天已观测总量，暂停期间未知。"
         let source = sampler
         source?.stop()
         let task = samplingTask
         accumulator.reset()
+        sampledUptime = nil
+        samplingStartedUptime = nil
         monitoring = .paused
         monitoringMessage = "已停止采集；停止期间流量未知，网络连接不受影响。"
         await task?.value
@@ -77,24 +87,41 @@ extension AgentRuntime {
         let day = try LocalDay.key(for: now, in: .current)
         let capturedDay = try LocalDay.key(for: frame.capturedAt, in: .current)
         let path = observeNetwork()
-        // Midnight/path changes and sleep gaps are unknowable intervals, never backfilled.
-        guard capturedDay == day, now.timeIntervalSince(frame.capturedAt) <= 8 else {
-            accumulator.reset()
-            applicationAlertWindow.reset()
-            alertAttributionWindow.reset()
+        let frameAge = now.timeIntervalSince(frame.capturedAt)
+        // Midnight/path changes, negative clock skew, and sleep gaps are unknowable intervals, never backfilled.
+        guard capturedDay == day, (0...8).contains(frameAge) else {
+            resetSamplingContinuity()
             gaps += 1
             monitoringMessage = "采样间隔跨日或过长，已重建基线；间断流量未知。"
             return
         }
-        try await pruneIfNeeded(day: day)
+        do {
+            try await pruneIfNeeded(day: day)
+        } catch {
+            // Do not permanently kill the nettop sampler on transient retention errors; refuse stale-day writes and retry.
+            resetSamplingContinuity()
+            monitoringMessage = "数据清理失败，暂缓写入本次采样，等待自动重试；期间用量未知。"
+            return
+        }
         guard generation == samplingGeneration else { return }
+        // Recheck day and network generation after retention suspension before committing.
+        guard try LocalDay.key(for: Date(), in: .current) == day,
+              observeNetwork().generation == path.generation else {
+            resetSamplingContinuity()
+            gaps += 1
+            monitoringMessage = "采样期间跨日或网络切换，已丢弃本批并重建基线。"
+            return
+        }
         let resolver = ProcessIdentityResolver()
         let resolved = frame.counters.compactMap { resolver.resolve($0, capturedAt: frame.capturedAt) }
         var next = accumulator
         let result = try next.consume(resolved, scope: "\(day):\(path.generation):\(path.state.rawValue)",
                                       sequence: frame.sequence, uptime: frame.uptime,
                                       countTraffic: path.state.countsTraffic, capturedAt: frame.capturedAt)
-        if result.rebaselined, sampledAt != nil { gaps += 1 }
+        if result.rebaselined {
+            clashAlertWindow.reset()
+            if sampledAt != nil { gaps += 1 }
+        }
         let increments = result.increments.map {
             UsageIncrement(identity: $0.identity, uploadedBytes: $0.uploadedBytes, downloadedBytes: $0.downloadedBytes)
         }
@@ -104,11 +131,19 @@ extension AgentRuntime {
             try await store.recordSample(day: day, increments: increments, category: category,
                 applicationObservedAt: frame.capturedAt, observedApplicationKeys: result.observedSourceKeys)
             invalidateReconciledTraffic(category)
+            guard generation == samplingGeneration else { return }
+            guard observeNetwork().generation == path.generation else {
+                resetSamplingContinuity()
+                gaps += 1
+                monitoringMessage = "网络已切换；保留已提交用量，后续重新建立应用基线。"
+                return
+            }
             sampledAtByCategory[category] = frame.capturedAt
         }
         guard generation == samplingGeneration else { return }
         accumulator = next
         sampledAt = frame.capturedAt
+        sampledUptime = samplingTime()
         monitoring = .collecting
         monitoringMessage = path.state.countsTraffic
             ? "正在按网络类别分别累计观测用量，达到阈值仅通知，不阻断。"
@@ -125,14 +160,21 @@ extension AgentRuntime {
             + "本次未归属进程 \(unresolved)，计数回退 \(result.resetProcesses)，重新建立基线 \(gaps) 次。"
     }
 
+    private func resetSamplingContinuity() {
+        accumulator.reset()
+        applicationAlertWindow.reset()
+        alertAttributionWindow.reset()
+        clashAlertWindow.reset()
+        sampledAt = nil
+        sampledUptime = nil
+    }
+
     private func samplingFailed(_ error: any Error, generation: UInt64) {
         guard generation == samplingGeneration else { return }
         sampler?.stop()
         sampler = nil
         samplingTask = nil
-        accumulator.reset()
-        applicationAlertWindow.reset()
-        alertAttributionWindow.reset()
+        resetSamplingContinuity()
         applicationAlertMessage = "应用采样失败；应用短时窗口已清空，接口预警独立运行。"
         applicationAlertIssues = [applicationAlertMessage]
         monitoring = .failed

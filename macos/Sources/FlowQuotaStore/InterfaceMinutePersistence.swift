@@ -4,12 +4,15 @@ import FlowQuotaCore
 extension QuotaStore {
     /// Ordered current-day minute summaries. Never derives a time series from
     /// daily totals or application attribution. Empty means no observed interval.
-    public func interfaceUsageMinutes(day: String, category: TrafficCategory) throws -> [InterfaceUsageMinute] {
+    public func interfaceUsageMinutes(day: String, category: TrafficCategory,
+                                      start: Int64 = 0, end: Int64 = .max) throws -> [InterfaceUsageMinute] {
         try StoreDay.validate(day)
         return try database.query("""
             SELECT minute_start_ms, uploaded_bytes, downloaded_bytes, sample_count
-            FROM interface_usage_minutes WHERE day = ? AND category = ? ORDER BY minute_start_ms
-            """, [.text(day), .text(category.rawValue)]) {
+            FROM interface_usage_minutes
+            WHERE day = ? AND category = ? AND minute_start_ms >= ? AND minute_start_ms < ?
+            ORDER BY minute_start_ms
+            """, [.text(day), .text(category.rawValue), .integer(start), .integer(end)]) {
                 InterfaceUsageMinute(minuteStartMilliseconds: $0.integer(0), uploadedBytes: $0.integer(1),
                                      downloadedBytes: $0.integer(2), sampleCount: $0.integer(3))
             }

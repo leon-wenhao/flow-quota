@@ -206,6 +206,9 @@ import ServiceManagement
             try PeerRequirement.string(forExecutable: helper)
         }.value
         let payload = try JSONEncoder().encode(request)
+        guard payload.count <= AgentEndpoint.maximumMessageBytes else {
+            throw PlatformError.unavailable("请求超过本地协议大小限制。")
+        }
         let connection = NSXPCConnection(machServiceName: AgentEndpoint.machService)
         connection.remoteObjectInterface = NSXPCInterface(with: AgentXPCProtocol.self)
         connection.setCodeSigningRequirement(requirement)

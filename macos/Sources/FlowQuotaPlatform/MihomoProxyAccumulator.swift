@@ -76,22 +76,61 @@ public struct MihomoProxyAccumulator: Sendable {
         var nextConnections: [String: Previous] = [:]
         var minuteDeltas: [String: (source: MihomoProxySource, upload: Int64, download: Int64)] = [:]
         var nonAppSourceCount = bucket.sources.values.reduce(0) { $0 + ($1.appIdentity == nil ? 1 : 0) }
+        // First pass: resolve sources and measure aggregate new short-connection bytes against
+        // the remaining frame budget after subtracting deltas from already-known connections.
+        struct ResolvedEntry {
+            let source: MihomoProxySource
+            let isExistingValid: Bool
+            let isNewCandidate: Bool
+            let upload: Int64
+            let download: Int64
+        }
+        var entries: [ResolvedEntry] = []
+        entries.reserveCapacity(response.connections.count)
+        var existingUploadSum: Int64 = 0
+        var existingDownloadSum: Int64 = 0
+        var newUploadSum: Int64 = 0
+        var newDownloadSum: Int64 = 0
+        var newSumOverflow = false
         for connection in response.connections {
             let source = resolver.source(for: connection)
             nextConnections[connection.id] = Previous(upload: connection.upload,
                 download: connection.download, sourceID: source.id)
             guard category != nil else { continue }
-            // Count both ongoing connections and newly opened short connections bounded by the frame delta.
             let old = previousConnections[connection.id]
             let validExisting = continuous && old?.sourceID == source.id
                 && (old?.upload ?? Int64.max) <= connection.upload
                 && (old?.download ?? Int64.max) <= connection.download
-            let validNew = continuous && old == nil
-                && connection.upload <= frameUploadDelta
-                && connection.download <= frameDownloadDelta
-            let valid = validExisting || validNew
-            let upload = validExisting ? connection.upload - (old?.upload ?? 0) : (validNew ? connection.upload : 0)
-            let download = validExisting ? connection.download - (old?.download ?? 0) : (validNew ? connection.download : 0)
+            let isNewCandidate = continuous && old == nil
+            if validExisting {
+                let up = connection.upload - (old?.upload ?? 0)
+                let down = connection.download - (old?.download ?? 0)
+                existingUploadSum = try adding(existingUploadSum, up)
+                existingDownloadSum = try adding(existingDownloadSum, down)
+                entries.append(ResolvedEntry(source: source, isExistingValid: true, isNewCandidate: false,
+                    upload: up, download: down))
+            } else if isNewCandidate {
+                let (nextUp, upOverflow) = newUploadSum.addingReportingOverflow(connection.upload)
+                let (nextDown, downOverflow) = newDownloadSum.addingReportingOverflow(connection.download)
+                if upOverflow || downOverflow { newSumOverflow = true }
+                else { newUploadSum = nextUp; newDownloadSum = nextDown }
+                entries.append(ResolvedEntry(source: source, isExistingValid: false, isNewCandidate: true,
+                    upload: connection.upload, download: connection.download))
+            } else {
+                entries.append(ResolvedEntry(source: source, isExistingValid: false, isNewCandidate: false,
+                    upload: 0, download: 0))
+            }
+        }
+        let remainingUpload = frameUploadDelta >= existingUploadSum ? frameUploadDelta - existingUploadSum : 0
+        let remainingDownload = frameDownloadDelta >= existingDownloadSum ? frameDownloadDelta - existingDownloadSum : 0
+        let acceptNewConnections = !newSumOverflow
+            && newUploadSum <= remainingUpload
+            && newDownloadSum <= remainingDownload
+        for entry in entries {
+            let source = entry.source
+            let valid = entry.isExistingValid || (entry.isNewCandidate && acceptNewConnections)
+            let upload = valid ? entry.upload : 0
+            let download = valid ? entry.download : 0
             // Bound memory while reserving at least 128 slots for confirmed app identities.
             if bucket.sources[source.id] == nil {
                 let isApp = source.appIdentity != nil
@@ -101,7 +140,7 @@ public struct MihomoProxyAccumulator: Sendable {
                 }
                 if !isApp { nonAppSourceCount += 1 }
             }
-            if valid {
+            if valid, upload > 0 || download > 0 {
                 let previousDelta = minuteDeltas[source.id]
                 minuteDeltas[source.id] = (source, try adding(previousDelta?.upload ?? 0, upload),
                     try adding(previousDelta?.download ?? 0, download))

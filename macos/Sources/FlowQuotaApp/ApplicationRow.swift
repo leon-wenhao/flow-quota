@@ -25,7 +25,7 @@ struct ApplicationRow: View {
     }
 
     private var tag: String? {
-        if let rule = application.rule, let limit = rule.limitBytes {
+        if details.totalBytes != nil, let rule = application.rule, let limit = rule.limitBytes {
             let ruleUsage = thresholdUsage ?? application.usage.totalBytes
             if ruleUsage >= limit { return "已超额" }
             if Double(ruleUsage) / Double(limit) >= Double(rule.warningPercent) / 100 { return "接近阈值" }

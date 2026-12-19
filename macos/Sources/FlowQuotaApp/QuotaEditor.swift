@@ -24,7 +24,10 @@ struct QuotaEditor: View {
         _warning = State(initialValue: application.rule?.warningPercent ?? 80)
     }
 
-    private var source: SystemProcessClassification { SystemProcessClassification(identity: application.identity) }
+    private var currentApplication: ApplicationSnapshot {
+        state.categoryApplications.first(where: { $0.id == application.id }) ?? application
+    }
+    private var source: SystemProcessClassification { SystemProcessClassification(identity: currentApplication.identity) }
     private var sourceType: String {
         switch source.category {
         case .sharedProxy: "共享代理服务"
@@ -33,7 +36,7 @@ struct QuotaEditor: View {
         }
     }
     private var nextRule: QuotaRule? {
-        let previous = application.rule?.version ?? 0
+        let previous = currentApplication.rule?.version ?? 0
         guard previous < Int64.max else { return nil }
         let bytes = limited ? QuotaInput.bytes(amount, unit: unit) : nil
         guard !limited || bytes != nil else { return nil }
@@ -52,7 +55,7 @@ struct QuotaEditor: View {
     private var usageSummary: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                ApplicationSourceMark(name: source.displayName, appKey: application.identity.key, size: 38)
+                ApplicationSourceMark(name: source.displayName, appKey: currentApplication.identity.key, size: 38)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(source.displayName).font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(sourceType).font(.caption).foregroundStyle(.secondary)
@@ -60,13 +63,14 @@ struct QuotaEditor: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text(UsageFormatter.bytes(state.knownUsage(application, category: category)))
+                let usage = state.knownUsage(currentApplication, category: category)
+                Text(UsageFormatter.bytes(usage))
                     .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
-                    .accessibilityLabel("今日应用用量：\(UsageFormatter.bytes(state.knownUsage(application, category: category)))")
-                if state.knownUsage(application, category: category) != nil {
+                    .accessibilityLabel("今日应用用量：\(UsageFormatter.bytes(usage))")
+                if usage != nil {
                     HStack(spacing: 14) {
-                        Label(UsageFormatter.bytes(application.usage.uploadedBytes), systemImage: "arrow.up")
-                        Label(UsageFormatter.bytes(application.usage.downloadedBytes), systemImage: "arrow.down")
+                        Label(UsageFormatter.bytes(currentApplication.usage.uploadedBytes), systemImage: "arrow.up")
+                        Label(UsageFormatter.bytes(currentApplication.usage.downloadedBytes), systemImage: "arrow.down")
                     }
                     .font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 }
@@ -111,13 +115,13 @@ struct QuotaEditor: View {
                     .help(state.canEdit ? "保存后仅更新此来源的每日提醒配置。" : state.unavailableReason)
                 Button("保存设置", systemImage: "checkmark") {
                     guard let rule = nextRule else { return }
-                    state.save(appKey: application.identity.key, rule: rule, category: category, acknowledged: done)
+                    state.save(appKey: currentApplication.identity.key, rule: rule, category: category, acknowledged: done)
                 }
                 .settingsAction(prominent: true).fixedSize()
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(nextRule == nil || !state.canEdit)
             }
-            if application.rule?.version == Int64.max {
+            if currentApplication.rule?.version == Int64.max {
                 Label("配置版本已达上限，无法保存。", systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.red)
             }
@@ -129,8 +133,8 @@ struct QuotaEditor: View {
             DisclosureGroup("来源与身份") {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(source.detail)
-                    Text(application.identity.name)
-                    Text(application.identity.key).font(.caption2)
+                    Text(currentApplication.identity.name)
+                    Text(currentApplication.identity.key).font(.caption2)
                 }
                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled).padding(.top, 4)
             }

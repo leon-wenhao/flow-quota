@@ -17,8 +17,11 @@ struct UsageTimelineView: View {
     }
     private struct Refresh: Equatable {
         let query: ApplicationTimelineQuery?
-        let snapshotDate: Date?
         let usable: Bool
+        let interfaceTotalBytes: Int64?
+        let applicationTotalBytes: Int64?
+        let clashObservationCount: Int
+        let sampledMinute: Int64?
     }
 
     private var snapshotUsable: Bool { state.connected && state.snapshotIsCurrent }
@@ -57,14 +60,21 @@ struct UsageTimelineView: View {
                     )
                 }
                 if let loadError { Text("应用明细读取失败：\(loadError)").font(.caption).foregroundStyle(.orange) }
+                if snapshotUsable, meter == nil, let failure = state.clashSourceFailure {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             .zIndex(1)
             if snapshotUsable, let data, data.summary.totalBytes != nil {
                 UsageChartsView(data: data, chartHeight: 150)
             }
         }
-        .task(id: Refresh(query: query, snapshotDate: state.snapshot?.generatedAt, usable: snapshotUsable)) {
-            guard let query, snapshotUsable else { return }
+        .task(id: refreshKey(query: query)) {
+            guard let query, snapshotUsable else {
+                loadError = nil
+                return
+            }
             do {
                 let next = try await state.client.fetchApplicationTimeline(query)
                 try Task.checkCancellation()
@@ -88,6 +98,22 @@ struct UsageTimelineView: View {
             customEnd = max(dayStart, UsageTimeRangePicker.minute(now))
         }
         .onChange(of: state.selectedTrafficCategory) { loadError = nil }
+    }
+
+    private func refreshKey(query: ApplicationTimelineQuery?) -> Refresh {
+        let sampledAt = state.categorySnapshot?.sampledAt ?? state.snapshot?.sampledAt
+        let sampledMinute = sampledAt.map { Int64(floor($0.timeIntervalSince1970 / 60)) }
+        let appTotal = state.usageAvailable
+            ? UsageFormatter.total(state.categoryApplications.compactMap { state.knownUsage($0) })
+            : nil
+        return Refresh(
+            query: query,
+            usable: snapshotUsable,
+            interfaceTotalBytes: state.totalUsage,
+            applicationTotalBytes: appTotal,
+            clashObservationCount: state.categorySnapshot?.clashSourceObservations?.count ?? 0,
+            sampledMinute: sampledMinute
+        )
     }
 
     private func query(now: Date, dayStart: Date) -> ApplicationTimelineQuery? {

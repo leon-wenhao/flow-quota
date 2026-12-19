@@ -28,8 +28,8 @@ final class LiveConnectionsModel {
         guard state.connected, state.snapshotIsCurrent,
               state.snapshot?.monitoring == .collecting,
               state.snapshot?.network.trafficCategory == state.selectedTrafficCategory else {
+            clear(state: state)
             error = "请在监控开启且处于当前所选网络时查看实时连接。"
-            autoRefresh = false
             return
         }
         let id = UUID()
@@ -51,7 +51,10 @@ final class LiveConnectionsModel {
                       networkGeneration == nil || result.networkGeneration == networkGeneration,
                       result.category == category, result.day == AppState.localDay(),
                       (-1...5).contains(Date().timeIntervalSince(result.capturedAt)) else {
-                    throw PlatformError.unavailable("网络、日期或监控状态已变化，请重新读取。")
+                    self?.requestID = nil
+                    self?.clear(state: state)
+                    self?.error = "网络、日期或监控状态已变化，请重新读取。"
+                    return
                 }
                 try result.validate()
                 let nextGroups = Dictionary(uniqueKeysWithValues: result.batches.map { ($0.source, LiveConnectionGrouping(batch: $0)) })
@@ -69,6 +72,15 @@ final class LiveConnectionsModel {
                 self?.task = nil
             }
         }
+    }
+
+    func waitForCurrentRead() async {
+        await task?.value
+    }
+
+    func readAndWait(state: AppState, preserveExisting: Bool = false) async {
+        read(state: state, preserveExisting: preserveExisting)
+        await task?.value
     }
 
     func clear(state: AppState) {

@@ -16,7 +16,7 @@ struct UsagePieSlice: Identifiable, Equatable {
 /// implicit source merging. Observed zero remains available in the details.
 struct UsagePieData: Equatable {
     let slices: [UsagePieSlice]
-    let totalBytes: Int64
+    let totalBytes: Int64?
 
     static func make(_ values: [UsageChartValue]) -> UsagePieData? {
         guard values.allSatisfy({ $0.bytes >= 0 }),

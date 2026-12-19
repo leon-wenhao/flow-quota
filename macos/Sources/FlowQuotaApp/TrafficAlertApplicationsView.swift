@@ -74,7 +74,7 @@ struct TrafficAlertApplicationsView: View {
                     .help("\(item.name)\n\(item.id)")
                     column(UsageFormatter.bytes(item.uploadedBytes), width: 66)
                     column(UsageFormatter.bytes(item.downloadedBytes), width: 66)
-                    column(UsageFormatter.bytes(item.uploadedBytes + item.downloadedBytes), width: 72)
+                    column(UsageFormatter.bytes(UsageFormatter.total([item.uploadedBytes, item.downloadedBytes])), width: 72)
                 }
                 .font(.caption).foregroundStyle(.primary).padding(.vertical, 7)
                 if item.id != items.last?.id { Divider() }

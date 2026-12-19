@@ -46,7 +46,7 @@ extension StatusItemControllerTests {
         let host = try #require(panel.contentViewController?.view)
         await navigationSettle(host)
         let before = Set(NSApplication.shared.windows.map(\.windowNumber))
-        try navigationClick(NSPoint(x: 160, y: 330), view: host)
+        try navigationClick(NSPoint(x: 160, y: 268), view: host)
         await navigationSettle(host)
         let details = try #require(NSApplication.shared.windows.first { !before.contains($0.windowNumber) && $0.isVisible })
         let detailView = try #require(details.contentView)
@@ -57,7 +57,8 @@ extension StatusItemControllerTests {
         #expect(preferences.navigation.showsLiveConnections)
         #expect(!panel.isShown)
         #expect(host.window?.attachedSheet == nil)
-        #expect(client.liveConnectionRequests.isEmpty)
+        // Per 2026-12-04 spec, opening LiveConnectionsView performs one initial live read.
+        #expect(client.liveConnectionRequests.count == 1)
         let outside = try #require(NSEvent.mouseEvent(with: .leftMouseDown,
             location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
@@ -69,7 +70,7 @@ extension StatusItemControllerTests {
             #expect(preferencesWindow.isVisible)
             #expect(preferencesWindow.attachedSheet === sheet)
         case .done:
-            try navigationClick(NSPoint(x: sheet.frame.width - 45, y: 38), view: try #require(sheet.contentView))
+            try navigationClick(NSPoint(x: sheet.frame.width - 45, y: 34), view: try #require(sheet.contentView))
             await navigationSettle(host)
             #expect(!preferences.navigation.showsLiveConnections)
             #expect(preferencesWindow.attachedSheet == nil)
@@ -81,18 +82,18 @@ extension StatusItemControllerTests {
         }
         controller.togglePanel(relativeTo: anchor)
         await navigationSettle(host)
-        try navigationClick(NSPoint(x: 90, y: 82), view: host)
+        try navigationClick(NSPoint(x: 90, y: 76), view: host)
         await navigationSettle(host)
         #expect(state.selectedTrafficCategory == .metered)
-        try navigationClick(NSPoint(x: 270, y: 82), view: host)
+        try navigationClick(NSPoint(x: 270, y: 76), view: host)
         await navigationSettle(host)
         #expect(state.selectedTrafficCategory == .ordinary)
-        try navigationClick(NSPoint(x: 326, y: 33), view: host)
+        try navigationClick(NSPoint(x: 326, y: 30), view: host)
         await navigationSettle(host)
         #expect(preferences.navigation.page == .general)
         #expect(!preferences.navigation.showsLiveConnections)
         #expect(!panel.isShown)
-        #expect(client.liveConnectionRequests.isEmpty)
+        #expect(client.liveConnectionRequests.count == 1)
         #expect(client.stoppedCount == 0)
     }
 
@@ -100,7 +101,7 @@ extension StatusItemControllerTests {
     func closingHostedConnectionsCancelsReadAndAllowsReopening(closeParent: Bool) async throws {
         let (state, client, _) = try await LiveConnectionsPresentationTests().fixture()
         client.holdLiveConnections = true
-        defer { client.liveConnectionGate?.resume(); client.liveConnectionGate = nil }
+        defer { client.resumeLiveConnections() }
         let preferences = PreferencesWindowController(state: state)
         defer { preferences.window?.close() }
         preferences.showLiveConnections()
@@ -108,13 +109,11 @@ extension StatusItemControllerTests {
         let host = try #require(parent.contentView)
         await navigationSettle(host)
         let sheet = try #require(parent.attachedSheet)
-        try navigationClick(NSPoint(x: 120, y: 117), view: try #require(sheet.contentView))
-        await navigationSettle(host)
         let id = try #require(client.liveConnectionRequests.first)
-        #expect(client.liveConnectionGate != nil)
+        #expect(client.hasHeldLiveConnections)
         if closeParent { parent.close() }
         else {
-            try navigationClick(NSPoint(x: sheet.frame.width - 45, y: 38), view: try #require(sheet.contentView))
+            try navigationClick(NSPoint(x: sheet.frame.width - 45, y: 34), view: try #require(sheet.contentView))
         }
         await navigationSettle(host)
         #expect(!preferences.navigation.showsLiveConnections)
@@ -124,7 +123,8 @@ extension StatusItemControllerTests {
         await navigationSettle(host)
         #expect(preferences.window === parent)
         #expect(parent.attachedSheet != nil)
-        #expect(client.liveConnectionRequests.count == 1)
+        // Reopening triggers a fresh initial live read per 2026-12-04 spec.
+        #expect(client.liveConnectionRequests.count == 2)
         preferences.show(.general)
         await navigationSettle(host)
         #expect(parent.attachedSheet == nil)

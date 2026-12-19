@@ -14,6 +14,10 @@ struct TrafficAlertWriteBuffer: Sendable {
         }
     }
 
+    mutating func pruneNonCurrentDay(day: String) {
+        events = events.filter { $0.value.day == day }
+    }
+
     /// Two interface kinds + at most 128 app identities, one candidate per key.
     mutating func stage(_ event: TrafficAlertEvent) throws {
         let key = event.category.rawValue + ":" + event.kind.rawValue + ":" + event.sourceKey

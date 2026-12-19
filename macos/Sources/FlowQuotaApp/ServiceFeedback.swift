@@ -53,5 +53,6 @@ struct ServiceFeedback: View {
             }
             .frame(width: 320, height: 260)
         }
+        .onDisappear { showsDetails = false }
     }
 }

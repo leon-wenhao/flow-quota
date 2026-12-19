@@ -45,7 +45,7 @@ public struct ApplicationUsageBucket: Codable, Sendable, Equatable, Identifiable
 }
 
 public struct ApplicationUsageTimeline: Codable, Sendable, Equatable {
-    public static let maximumNamedSources = 256
+    public static let maximumNamedSources = 1024
     public static let maximumTimeBuckets = 50
     public static let maximumRows = maximumTimeBuckets * (maximumNamedSources + 1)
 

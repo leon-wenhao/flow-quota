@@ -123,10 +123,14 @@ struct TrafficAlertHistoryPresentationTests {
         #expect(reads == 1)
         #expect(host.fittingSize.width == width)
         #expect(host.fittingSize.height > collapsed + 100)
-        host.frame.size.height = host.fittingSize.height
+        let expandedSize = NSSize(width: width, height: host.fittingSize.height)
+        window.setContentSize(expandedSize)
+        host.frame.size = expandedSize
+        host.layoutSubtreeIfNeeded()
         try save(host, to: "/tmp/flow-quota-alert-applications-expanded-\(Int(width)).png")
         click(window, host: host, point: CGPoint(x: 7, y: 65))
         try await Task.sleep(for: .milliseconds(40))
+        host.layoutSubtreeIfNeeded()
         #expect(abs(host.fittingSize.height - collapsed) < 1)
     }
 

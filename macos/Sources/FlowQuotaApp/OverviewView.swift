@@ -22,8 +22,16 @@ struct OverviewView: View {
     }
 
     private var warning: String? {
-        if monitoring.showsFailureReason, let message = state.snapshot?.message, !message.isEmpty { return message }
-        return state.trafficAlertWarning
+        state.overviewWarning
+    }
+
+    private var warningTargetPage: PreferencesNavigation.Page {
+        if monitoring.showsFailureReason
+            || state.categorySnapshot?.applicationError != nil
+            || state.clashSourceFailure != nil {
+            return .details
+        }
+        return .reminders
     }
 
     private var uploadBytes: Int64? {
@@ -41,14 +49,16 @@ struct OverviewView: View {
     }
 
     private var statusBadgeText: String {
-        if state.snapshot?.monitoring == .paused { return "监控已暂停" }
         if !state.connected { return monitoring.title }
+        guard state.snapshotIsCurrent else { return "数据已过期" }
+        if state.snapshot?.monitoring == .paused { return "监控已暂停" }
         if monitoring.isStarting { return "正在启动监控…" }
         if isActiveCategory { return "\(state.networkName) · 计量中" }
         return "当前为\(state.networkName)"
     }
 
     private var statusDotColor: Color {
+        if state.connected && !state.snapshotIsCurrent { return .orange }
         if monitoring.showsFailureReason { return .orange }
         if monitoring.isStarting { return .accentColor }
         if isActiveCategory { return .green }
@@ -64,7 +74,7 @@ struct OverviewView: View {
             }
 
             if state.connected, let warning {
-                Button { openPreferences(monitoring.showsFailureReason ? .details : .reminders) } label: {
+                Button { openPreferences(warningTargetPage) } label: {
                     HStack(alignment: .center, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill")
                         Text(warning).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
@@ -76,8 +86,10 @@ struct OverviewView: View {
                     .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .help(warning)
             }
         }
+        .onDisappear { showsNetworkPopover = false }
     }
 
     private var isConnecting: Bool {
@@ -146,7 +158,7 @@ struct OverviewView: View {
                     .flowQuotaGlassPill(tint: statusDotColor.opacity(0.16), interactive: state.showsHotspotControl)
                 }
                 .buttonStyle(.plain)
-                .help(state.showsHotspotControl ? "点击切换手动热点标记" : "当前连接自动归类为\(state.networkName)")
+                .help(state.showsHotspotControl ? "点击切换手动热点标记" : (state.snapshotIsCurrent ? "当前连接自动归类为\(state.networkName)" : "服务数据已过期，请刷新"))
                 .popover(isPresented: $showsNetworkPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
@@ -217,8 +229,9 @@ struct OverviewView: View {
             .help("前往通用设置管理本地通知")
 
             Button { openPreferences(.history) } label: {
+                let alertCount = state.categorySnapshot?.trafficAlertTotalCount ?? state.categoryEvents.count
                 Label(state.connected && state.snapshotIsCurrent && state.categorySnapshot?.trafficAlertError == nil
-                      ? "预警 · \(state.categoryEvents.count)" : "预警未知",
+                      ? "预警 · \(alertCount)" : "预警未知",
                       systemImage: "clock.arrow.circlepath")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Color.primary.opacity(0.75))

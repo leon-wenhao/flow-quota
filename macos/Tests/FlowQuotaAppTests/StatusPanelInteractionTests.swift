@@ -20,6 +20,7 @@ extension StatusItemControllerTests {
         }
         _ = NSApplication.shared
         let state = AppState(client: FakeAgentClient(monitoring: .paused), scheduler: FakeReminderScheduler())
+        await state.refresh()
         var pages: [PreferencesNavigation.Page] = []
         let controller = StatusItemController(state: state, openPreferences: { pages.append($0) },
             openApplication: { _ in }, checkForUpdates: {}, quit: {})
@@ -38,14 +39,14 @@ extension StatusItemControllerTests {
         #expect(panel.isShown)
         #expect(!state.busy)
         #expect(state.selectedTrafficCategory == .metered)
-        try click(NSPoint(x: 270, y: 82), host: host, window: window)
+        try click(NSPoint(x: 270, y: 76), host: host, window: window)
         await settle(host)
         #expect(panel.isShown)
         #expect(state.selectedTrafficCategory == .ordinary)
-        try click(NSPoint(x: 90, y: 82), host: host, window: window)
+        try click(NSPoint(x: 90, y: 76), host: host, window: window)
         await settle(host)
         #expect(state.selectedTrafficCategory == .metered)
-        try click(NSPoint(x: 326, y: 33), host: host, window: window)
+        try click(NSPoint(x: 326, y: 30), host: host, window: window)
         await settle(host)
         #expect(pages == [.general])
         #expect(!panel.isShown)

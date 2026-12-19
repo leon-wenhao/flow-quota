@@ -51,7 +51,7 @@ public struct ProcessIdentityResolver: Sendable {
     }
 
     static func identity(executable: URL) -> AppIdentity {
-        var cursor = executable.deletingLastPathComponent()
+        var cursor = executable
         var app: URL?
         // Outermost .app owns nested helper bundles. Shared daemons remain separate.
         while cursor.path != "/" {
@@ -63,9 +63,15 @@ public struct ProcessIdentityResolver: Sendable {
         let display = bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
             ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
             ?? (root.pathExtension == "app" ? root.deletingPathExtension().lastPathComponent : root.lastPathComponent)
-        let name = display.isEmpty ? root.lastPathComponent : display
+        let rawName = display.isEmpty ? root.lastPathComponent : display
+        // Reserve headroom for suffixes such as "（Clash）" (11 UTF-8 bytes) within 256B/512B limits.
+        let truncated = DisplayTextBounds.truncateUTF8(rawName, maximumUTF8Bytes: 200)
+        let safeName = truncated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? DisplayTextBounds.truncateUTF8(root.lastPathComponent, maximumUTF8Bytes: 200)
+            : truncated
+        let finalName = safeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Unknown" : safeName
         return AppIdentity(key: ((app == nil ? "exec:" : "app:") + root.path).precomposedStringWithCanonicalMapping,
-                           name: name.precomposedStringWithCanonicalMapping)
+                           name: finalName)
     }
 
     private static func executablePath(_ pid: Int32) -> String? {

@@ -149,7 +149,11 @@ struct ApplicationTimelinePresentation {
         let slices = sources.compactMap { source -> UsagePieSlice? in
             let bytes = direction.bytes(upload: source.uploadedBytes, download: source.downloadedBytes)
             return bytes > 0 ? UsagePieSlice(id: source.id, label: source.name, bytes: bytes) : nil
+        }.sorted {
+            if $0.id == "remaining" { return false }
+            if $1.id == "remaining" { return true }
+            return $0.bytes == $1.bytes ? $0.id < $1.id : $0.bytes > $1.bytes
         }
-        return UsagePieData(slices: slices, totalBytes: UsageFormatter.total(slices.map(\.bytes)) ?? 0)
+        return UsagePieData(slices: slices, totalBytes: UsageFormatter.total(slices.map(\.bytes)))
     }
 }

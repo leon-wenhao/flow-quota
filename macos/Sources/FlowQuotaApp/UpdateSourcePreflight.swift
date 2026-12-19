@@ -66,7 +66,8 @@ enum UpdateSourcePreflight {
                 request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
                 request.setValue("application/xml, text/xml;q=0.9, */*;q=0.1", forHTTPHeaderField: "Accept")
                 do {
-                    let (_, response) = try await session.data(for: request)
+                    let (bytes, response) = try await session.bytes(for: request)
+                    bytes.task.cancel()
                     guard let http = response as? HTTPURLResponse else { return .failed("更新源响应无效") }
                     guard (200..<300).contains(http.statusCode) else { return .failed("HTTP \(http.statusCode)") }
                     return .reachable
@@ -75,9 +76,15 @@ enum UpdateSourcePreflight {
                     // and a cancelled task as CancellationError. Both mean the
                     // check was abandoned, not that the source failed.
                     if Task.isCancelled || error is CancellationError { return .cancelled }
-                    if let urlError = error as? URLError, urlError.code == .cancelled { return .cancelled }
+                    if let urlError = error as? URLError {
+                        if urlError.code == .cancelled { return .cancelled }
+                        if urlError.code == .timedOut { return .timedOut }
+                    }
                     let nsError = error as NSError
-                    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return .cancelled }
+                    if nsError.domain == NSURLErrorDomain {
+                        if nsError.code == NSURLErrorCancelled { return .cancelled }
+                        if nsError.code == NSURLErrorTimedOut { return .timedOut }
+                    }
                     return .failed(error.localizedDescription)
                 }
             }

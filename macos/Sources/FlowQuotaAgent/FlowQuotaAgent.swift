@@ -69,13 +69,10 @@ import FlowQuotaStore
                 // successful --snapshot output or its normal cleanup path.
                 startup.cancel()
                 _ = await startup.result
-                await runtime.stopRetentionMaintenance()
-                defer {
-                    activeListener?.invalidate()
-                    activeListener = nil
-                    activeServer = nil
-                }
-                _ = try await runtime.handle(.stopProtection)
+                activeListener?.invalidate()
+                activeListener = nil
+                activeServer = nil
+                await runtime.shutdownForTermination()
             }
             do {
                 try await startup.value

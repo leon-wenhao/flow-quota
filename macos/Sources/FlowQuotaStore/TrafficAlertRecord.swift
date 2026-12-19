@@ -10,7 +10,12 @@ enum TrafficAlertRecord {
         """
 
     static func milliseconds(_ date: Date) throws -> Int64 {
-        let value = (date.timeIntervalSince1970 * 1_000).rounded()
+        let raw = date.timeIntervalSince1970 * 1_000
+        guard raw.isFinite else { throw TrafficAlertError.invalidEvent }
+        let nearest = raw.rounded()
+        // Snap exact millisecond round-trips affected by IEEE-754 representation,
+        // while truncating real sub-millisecond fractions down to avoid midnight rollover.
+        let value = abs(raw - nearest) < 0.002 ? nearest : raw.rounded(.down)
         guard value.isFinite, value >= 1, value <= 253_402_300_799_999 else {
             throw TrafficAlertError.invalidEvent
         }
@@ -23,7 +28,11 @@ enum TrafficAlertRecord {
     }
 
     static func validate(_ event: TrafficAlertEvent) throws {
-        try event.validate()
+        _ = try validateAndEncode(event)
+    }
+
+    static func validateAndEncode(_ event: TrafficAlertEvent) throws -> Data? {
+        let encodedApplications = try event.validateAndEncodeApplications()
         guard event.applicationSummary == event.applications?.summary else { throw TrafficAlertError.invalidEvent }
         if event.kind == .applicationBurst, !AppKey.isCanonical(event.sourceKey) {
             throw TrafficAlertError.invalidEvent
@@ -35,6 +44,7 @@ enum TrafficAlertRecord {
         if let scheduled = event.scheduledAt, try milliseconds(scheduled) < occurred {
             throw TrafficAlertError.invalidEvent
         }
+        return encodedApplications
     }
 
     static func matchesPolicy(_ event: TrafficAlertEvent, _ policy: TrafficAlertPolicy) -> Bool {
@@ -56,11 +66,15 @@ enum TrafficAlertRecord {
             && (scheduled == nil || scheduled == previousScheduled)
     }
 
-    static func bindings(_ event: TrafficAlertEvent) throws -> [SQLValue] {
+    static func bindings(_ event: TrafficAlertEvent, encodedApplications: Data? = nil) throws -> [SQLValue] {
         let encoded: SQLValue
-        if let applications = event.applications {
-            let data = try JSONEncoder().encode(applications)
-            guard data.count <= 524288 else { throw TrafficAlertError.invalidEvent }
+        if let encodedApplications {
+            guard encodedApplications.count <= TrafficAlertApplications.maximumEncodedBytes else {
+                throw TrafficAlertError.invalidEvent
+            }
+            encoded = .text(String(decoding: encodedApplications, as: UTF8.self))
+        } else if let applications = event.applications {
+            let data = try applications.validatedJSONData()
             encoded = .text(String(decoding: data, as: UTF8.self))
         } else { encoded = .null }
         return [.text(try identifier(event.id)), .text(event.day), .text(event.kind.rawValue),
@@ -78,7 +92,7 @@ enum TrafficAlertRecord {
         guard let category = TrafficCategory(rawValue: row.text(12)) else { throw TrafficAlertError.invalidEvent }
         let applications: TrafficAlertApplications?
         if let json = row.optionalText(13) {
-            guard json.utf8.count <= 524288 else { throw TrafficAlertError.invalidEvent }
+            guard json.utf8.count <= TrafficAlertApplications.maximumEncodedBytes else { throw TrafficAlertError.invalidEvent }
             applications = try JSONDecoder().decode(TrafficAlertApplications.self, from: Data(json.utf8))
         } else { applications = nil }
         let event = TrafficAlertEvent(category: category, id: row.text(0), day: row.text(1), kind: kind,
@@ -91,7 +105,7 @@ enum TrafficAlertRecord {
         return event
     }
 
-    private static func date(_ milliseconds: Int64) -> Date {
+    static func date(_ milliseconds: Int64) -> Date {
         Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
     }
 }

@@ -36,9 +36,11 @@ extension QuotaStore {
     /// This unranked result is never sent directly over IPC.
     public func applicationTimelineRows(_ query: ApplicationTimelineQuery, bucketMinutes requestedMinutes: Int? = nil) throws -> [ApplicationUsageBucket] {
         try StoreDay.validate(query.day)
-        let dayStart = calendar.startOfDay(for: clock())
-        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart),
-              query.day == (try StoreDay.label(at: clock(), calendar: calendar)),
+        let now = clock()
+        let cal = calendar
+        let dayStart = cal.startOfDay(for: now)
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart),
+              query.day == (try StoreDay.label(at: now, calendar: cal)),
               query.start >= dayStart, query.end <= dayEnd, query.end > query.start,
               query.end.timeIntervalSince(query.start) <= 90_000 else {
             throw StoreError.configuration("应用分时查询仅支持当天的有效时段")
@@ -50,6 +52,9 @@ extension QuotaStore {
             throw StoreError.configuration("应用分时查询须按分钟对齐")
         }
         let bucketMinutes = requestedMinutes ?? query.bucketMinutes
+        guard (1...1440).contains(bucketMinutes) else {
+            throw StoreError.configuration("应用分时分组间隔无效")
+        }
         let step = Int64(bucketMinutes) * 60_000
         var bindings: [SQLValue] = [.integer(start), .integer(step), .text(query.day),
                                       .text(query.category.rawValue), .integer(start), .integer(end)]

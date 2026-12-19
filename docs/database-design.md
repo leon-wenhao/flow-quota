@@ -25,7 +25,7 @@ Official references (consulted 2026-11-04):
 `PRAGMA user_version` is the sole schema version; no redundant migration table.
 Version 1 is the initial ledger (first four tables below); version 2 adds leases
 and their liability index; version 3 adds the independent daily interface meter.
-Fresh databases run all migrations through the current version (v6). Upgrades from v1/v2 create an empty
+Fresh databases run all migrations through the current version (v9). Upgrades from v1/v2 create an empty
 interface table: application usage is never copied or summed into interface usage.
 Each open acquires BEGIN IMMEDIATE before reading the version; all pending DDL, foreign-key checks,
 and version updates commit together. A failing step rolls back all of them.
@@ -119,8 +119,8 @@ unknown outstanding consumption as measured zero.
 ## Retention, reads, and performance
 
 As of the 2026-11-06 user requirement, prunePreviousDays() atomically deletes
-all non-current-local-day rows in traffic_alert_events, interface_usage_minutes,
-application_usage_minutes (schema v7),
+all non-current-local-day rows in traffic_alert_events, clash_source_usage_minutes (schema v9),
+interface_usage_minutes (schema v6), application_usage_minutes (schema v7),
 daily_interface_usage, budget_leases, notification_receipts and daily_usage.
 This includes unsettled legacy leases and future-dated rows after clock rollback.
 Rules, application identities, alert settings and UI preferences persist. This
@@ -486,8 +486,8 @@ rules exist initially (reminders disabled). Metered fresh-install defaults remai
 1 GB/day and 200 MB per 3-minute burst. User edits are never overwritten on reopen.
 
 The 256-event cap remains shared across both categories for the current day.
-Retention deletes previous-day usage, interface totals, receipts and events for
-both categories; only metered usage with unresolved legacy leases is retained.
+Retention deletes previous-day usage, interface totals, minute summaries, Clash source minutes, receipts, leases and events for
+both categories (per 2026-11-06 strict current-day retention; unsettled legacy leases are no longer retained across day rollover).
 No transaction contains an await. Both category summaries are queried on the
 existing 1–5 second UI cadence, interface/app writes remain approximately 2 seconds.
 Path/category changes reset baselines and rolling windows; committed bytes stay
@@ -647,10 +647,10 @@ Store actor 持有最多 256 条已校验的摘要（不含应用快照）。第
 
 用户明确允许在本机当前自然日保存目标域名／IP及分钟流量汇总；此项取代早期只允许固定站点、禁止目标标识落库的限制。不是连接流水实体，不新增表或索引。`clash_source_usage_minutes`继续作为唯一来源分钟实体：现有source_id/name/identified字段完整表达来源，整数bytes、主键、事务、容量及清理规则不变，`user_version`保持9，无DDL迁移或旧数据改写。
 
-- 新来源ID：`application:<规范应用key>`、`target:domain:<规范域名>`、`target:ip:<规范IP>`或固定unknown。域名小写、去一个末尾点、逐标签校验；IP用数值地址解析／格式化统一表示，不做DNS请求。不同子域、不同IP不猜测为同一品牌。已有site前缀作为历史不透明来源继续读取，不回填／重命名旧分钟或预警。
+- 新来源ID：`application:<规范应用key>`、`target:domain:<规范域名>`、`target:ip:<规范IP>`或固定unknown。域名小写、去一个末尾点、逐标签校验；IP用数值地址解析／格式化统一表示，不做DNS请求。2026-12-03 起未确认应用的域名目标按通用根域名结构折叠聚合（仅用通用二级公共后缀规则，不建品牌白名单），减少子域名碎片挤占上限；不同主域、不同IP仍不按品牌合并。已有site前缀作为历史不透明来源继续读取，不回填／重命名旧分钟或预警。
 - source_id仍为1…8192 UTF-8 bytes，name为1…512 bytes，identified仍为0/1。应用优先，不把相同连接字节再次分配给目标；缺少有效应用路径时使用合法目标。目标行显示原目标并注明来源应用未确认，目标不是applications表或阈值身份。目标类型由新的受控ID前缀恢复，不冗余存列。
 - 元数据目标只取host/sniffHost/destinationIP，不复制连接ID、源地址、端口、完整URL、规则链或内容。非空sniffHost优先；无效或互相冲突的域名证据不降级成另一个“确定”目标。空host/sniffHost才使用destinationIP。目标变化导致新目标基线，不把旧累计归给新目标。应用路径仍独立可用。
-- 查询、约2秒批量写入、每类128来源／32768分钟行上限、范围索引与现有SQL不变。容量或写入失败直接可见，不扩大上限、不忽略失败；已有父项量不受影响。首次读取、重启、切网／跨日和间断只重建基线，不补旧流量。
-- 目标标签随既有当天预警clashSources冻结，沿用原大小、签名IPC、受控详情及256事件上限；不新建目标规则。汇总及事件均由现有当天清理事务删除，secure_delete与提交后的WAL截断不变；不得写目标到日志、偏好或制作统计备份。
+- 查询、约2秒批量写入、每类512来源（其中非应用目标上限384项，为已确认应用路径预留128项）／65536分钟行上限（2026-12-03 从 128／32768 提升）、范围索引与现有SQL不变。达到来源或行上限时仅跳过溢出新来源／新行并提交已有更新，容量状态通过返回结果可见而不导致整帧回滚或重置基线；已有父项量不受影响。首次读取、重启、切网／跨日和间断只重建基线，不补旧流量。
+- 目标标签随既有当天预警clashSources冻结，沿用原大小、签名IPC、受控详情及256事件上限（超过128项已识别Clash来源时按应用优先与用量降序保留前128项，尾部折叠入其他未识别并附覆盖提示）；不新建目标规则。汇总及事件均由现有当天清理事务删除，secure_delete与提交后的WAL截断不变；不得写目标到日志、偏好或制作统计备份。
 
 官方依据核对：Mihomo v1.19.33 `constant/metadata.go`的Metadata含host/sniffHost/destinationIP/processPath，`RuleHost()`使用非空sniffHost优先；实际字段与本仓库解码类型核对。沿用公开Darwin inet_pton/inet_ntop，仅解析内存中的地址字符串，不进行名称解析或网络请求。来源：[Mihomo metadata](https://github.com/MetaCubeX/mihomo/blob/v1.19.33/constant/metadata.go)、本机SDK arpa/inet.h及对应man手册。编译和离线验证结果记录在任务008。

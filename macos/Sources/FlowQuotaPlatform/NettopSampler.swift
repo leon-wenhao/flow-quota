@@ -16,6 +16,7 @@ public final class NettopSampler: @unchecked Sendable {
             continuation.onTermination = { [weak self] _ in self?.stop() }
             io.async { [self] in
                 let child = Process()
+                let exit = BoundedProcessExit(child)
                 var terminal: SamplerTerminal?
                 child.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
                 child.arguments = ["-P", "-L", "0", "-s", String(max(1, min(interval, 60))),
@@ -35,7 +36,15 @@ public final class NettopSampler: @unchecked Sendable {
                     try output.writer.close()
                     var parser = NettopParser()
                     var buffer = [UInt8](repeating: 0, count: 16_384)
-                    while true {
+                    while !isCancelled {
+                        var descriptor = pollfd(fd: output.reader.fileDescriptor,
+                                                events: Int16(POLLIN | POLLHUP), revents: 0)
+                        let ready = poll(&descriptor, 1, 50)
+                        if ready < 0, errno == EINTR { continue }
+                        if ready == 0 { continue }
+                        guard ready > 0 else {
+                            throw PlatformError.unavailable("无法等待系统采样输出。")
+                        }
                         // A single POSIX read returns available bytes. Foundation's
                         // read(upToCount:) can wait for a full buffer on a live pipe.
                         let count = buffer.withUnsafeMutableBytes {
@@ -49,15 +58,20 @@ public final class NettopSampler: @unchecked Sendable {
                         if count == 0 { break }
                         for frame in try parser.append(Data(buffer.prefix(count))) { continuation.yield(frame) }
                     }
-                    child.waitUntilExit()
-                    if isCancelled { continuation.finish() }
-                    else {
+                    if isCancelled {
+                        try? exit.stopAndWait(child)
+                        continuation.finish()
+                    } else {
+                        if child.isRunning {
+                            try? exit.wait(child, deadline: SamplingClock.nowNanoseconds + 250_000_000)
+                        }
+                        if child.isRunning { try? exit.stopAndWait(child) }
+                        let status = child.isRunning ? -1 : child.terminationStatus
                         continuation.finish(throwing: PlatformError.unavailable(
-                            "系统采集进程已退出（状态 \(child.terminationStatus)），请重启采集；中断期间用量未知。"))
+                            "系统采集进程已退出（状态 \(status)），请重启采集；中断期间用量未知。"))
                     }
                 } catch {
-                    if child.isRunning { child.terminate() }
-                    if child.processIdentifier > 0 { child.waitUntilExit() }
+                    if child.processIdentifier > 0 { try? exit.stopAndWait(child) }
                     continuation.finish(throwing: error)
                 }
                 try? terminal?.reader.close()

@@ -13,14 +13,19 @@ struct DailyTrafficOverview: View {
         state.totalUsage.flatMap { _ in state.categoryInterfaceUsage?.downloadedBytes }
     }
 
+    private var directionTotal: Int64? {
+        guard let up = uploadBytes, let down = downloadBytes else { return nil }
+        return UsageFormatter.total([up, down])
+    }
+
     private var uploadRatio: Double {
-        guard let up = uploadBytes, let down = downloadBytes, up + down > 0 else { return 0 }
-        return Double(up) / Double(up + down)
+        guard let up = uploadBytes, let total = directionTotal, total > 0 else { return 0 }
+        return Double(up) / Double(total)
     }
 
     private var hasSplit: Bool {
-        guard let up = uploadBytes, let down = downloadBytes else { return false }
-        return up + down > 0
+        guard let total = directionTotal else { return false }
+        return total > 0
     }
 
     var body: some View {

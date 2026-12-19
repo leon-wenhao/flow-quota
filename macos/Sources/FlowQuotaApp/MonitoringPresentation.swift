@@ -5,9 +5,20 @@ import SwiftUI
 @MainActor struct MonitoringPresentation {
     let state: AppState
 
+    /// Whether the monitoring service has completed its first valid sample,
+    /// independent of whether the currently viewed traffic category has usage today.
+    private var serviceSampled: Bool {
+        guard state.connected, state.snapshotIsCurrent, let snapshot = state.snapshot else { return false }
+        if snapshot.sampledAt != nil { return true }
+        if let activeCategory = snapshot.network.trafficCategory {
+            return snapshot.usage(for: activeCategory)?.sampledAt != nil
+        }
+        return false
+    }
+
     var isStarting: Bool {
         guard state.connected, state.snapshotIsCurrent else { return false }
-        if state.snapshot?.monitoring == .collecting && !state.usageAvailable { return true }
+        if state.snapshot?.monitoring == .collecting && !serviceSampled { return true }
         return state.samplingEnabled == true
             && state.snapshot?.monitoring == .unavailable
             && (state.snapshot?.message.hasPrefix("采集正在启动") == true)
@@ -39,7 +50,7 @@ import SwiftUI
     var statusColor: Color {
         if failed { return .red }
         if isStarting { return .accentColor }
-        return collecting && state.usageAvailable ? .green : .orange
+        return collecting && serviceSampled ? .green : .orange
     }
     var symbol: String {
         if failed { return "exclamationmark.triangle.fill" }
@@ -56,7 +67,7 @@ import SwiftUI
         switch state.snapshot?.monitoring {
         case .paused: return "保留已观测用量；暂停期间的应用流量未知。"
         case .collecting:
-            return state.usageAvailable ? "达到阈值时提醒，不阻断连接。" : "首次有效采样前，用量显示为未知。"
+            return serviceSampled ? "达到阈值时提醒，不阻断连接。" : "首次有效采样前，用量显示为未知。"
         case .failed, .unavailable, nil: return "应用用量暂不可用；接口状态请查看总量面板。"
         }
     }

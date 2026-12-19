@@ -1,5 +1,6 @@
 import Foundation
 import FlowQuotaCore
+import FlowQuotaPlatform
 import FlowQuotaStore
 
 extension AgentRuntime {
@@ -16,6 +17,7 @@ extension AgentRuntime {
         alertAttributionWindow.reset()
         clashAlertWindow.reset()
         alertAttributionMessage = ""
+        clashAlertAttributionMessage = ""
         interfaceAlertIssues = []
         applicationAlertIssues = []
         interfaceAlertMessage = "接口短时窗口已清空；等待连续采样。"
@@ -189,8 +191,11 @@ extension AgentRuntime {
                 guard trafficAlertsAreCurrent(generation: generation, epoch: epoch) else { return }
                 let names = Dictionary(uniqueKeysWithValues: rows.map { ($0.identity.key, $0.identity.name) })
                 for (key, usage) in exceeded.sorted(by: { $0.key < $1.key }) {
+                    let rawName = names[key] ?? key
+                    let truncated = DisplayTextBounds.truncateUTF8(rawName, maximumUTF8Bytes: 256)
+                    let safeName = truncated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未知来源" : truncated
                     try trafficAlertWrites.stage(TrafficAlertEvent(category: category, day: day, kind: .applicationBurst,
-                        sourceKey: key, sourceName: names[key] ?? key, observedBytes: usage.bytes,
+                        sourceKey: key, sourceName: safeName, observedBytes: usage.bytes,
                         thresholdBytes: limit, windowSeconds: policy.windowSeconds,
                         observedSeconds: usage.observedSeconds, policyVersion: policy.version, occurredAt: now,
                         applications: applicationAlertEvidence(key: key, usage: usage, uptime: uptime,

@@ -164,3 +164,19 @@ func applicationTimelineFixture(observed: Bool = true) -> ApplicationUsageTimeli
     let second = try #require(data.selection(at: base.query.start.addingTimeInterval(350), bytes: 1))
     #expect(second.applications.map(\.name) == ["C"])
 }
+
+@Test func pieSortsDescendingWithinEachDirection() throws {
+    let base = applicationTimelineFixture()
+    let rows = [
+        ApplicationUsageBucket(appKey: "up-heavy", name: "UpHeavy", startMilliseconds: 1_800_000_000_000,
+            uploadedBytes: 90, downloadedBytes: 10, sampleCount: 1),
+        ApplicationUsageBucket(appKey: "down-heavy", name: "DownHeavy", startMilliseconds: 1_800_000_000_000,
+            uploadedBytes: 20, downloadedBytes: 200, sampleCount: 1)
+    ]
+    let data = try #require(ApplicationTimelinePresentation.make(ApplicationUsageTimeline(
+        query: base.query, bucketMinutes: 5, buckets: rows)))
+    #expect(data.pie(.upload).slices.map(\.id) == ["app:up-heavy", "app:down-heavy"])
+    #expect(data.pie(.download).slices.map(\.id) == ["app:down-heavy", "app:up-heavy"])
+    let overflowed = UsagePieData(slices: [UsagePieSlice(id: "a", label: "A", bytes: Int64.max)], totalBytes: nil)
+    #expect(PieHoverSelection.slice(at: 10, data: overflowed) == nil)
+}

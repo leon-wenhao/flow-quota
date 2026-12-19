@@ -57,10 +57,11 @@ public final class NetworkObserver: @unchecked Sendable {
         return state.snapshot
     }
 
-    public func markCurrentPath(_ marked: Bool) throws {
+    @discardableResult
+    public func markCurrentPath(_ marked: Bool) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        try state.markCurrentPath(marked)
+        return try state.markCurrentPath(marked)
     }
 }
 
@@ -83,12 +84,15 @@ struct NetworkTrackingState {
         return value
     }
 
-    mutating func markCurrentPath(_ marked: Bool) throws {
+    @discardableResult
+    mutating func markCurrentPath(_ marked: Bool) throws -> Bool {
         guard isAvailable else {
             throw PlatformError.unavailable("网络尚未就绪或已断开，暂时无法标记热点。")
         }
-        if manualMark != marked { generation &+= 1 }
+        let changed = manualMark != marked
+        if changed { generation &+= 1 }
         manualMark = marked
+        return changed
     }
 
     mutating func update(isAvailable: Bool, isExpensive: Bool, interfaceIndexes: Set<UInt32> = []) {

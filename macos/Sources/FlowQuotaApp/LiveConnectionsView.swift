@@ -5,14 +5,14 @@ import SwiftUI
 /// supports optional in-window 2s refresh, and clears all metadata immediately on close.
 struct LiveConnectionsView: View {
     let state: AppState
-    @State private var model = LiveConnectionsModel()
+    @Bindable var model: LiveConnectionsModel
     @State private var selectedSource: LiveConnectionBatch.Source = .nettop
     @State private var searchText = ""
     @Environment(\.dismiss) private var dismiss
 
     init(state: AppState, model: LiveConnectionsModel = LiveConnectionsModel()) {
         self.state = state
-        _model = State(initialValue: model)
+        self.model = model
     }
 
     private var availableSources: [LiveConnectionBatch.Source] {
@@ -22,7 +22,13 @@ struct LiveConnectionsView: View {
 
     private var activeBatch: LiveConnectionBatch? {
         model.snapshot?.batches.first(where: { $0.source == selectedSource })
-            ?? model.snapshot?.batches.first
+    }
+
+    private var canReadLiveConnections: Bool {
+        state.connected && state.snapshotIsCurrent
+            && state.snapshot?.monitoring == .collecting
+            && state.snapshot?.network.trafficCategory == state.selectedTrafficCategory
+            && !state.busy
     }
 
     private func sourceTitle(_ source: LiveConnectionBatch.Source) -> String {
@@ -64,7 +70,7 @@ struct LiveConnectionsView: View {
                     Toggle("实时刷新", isOn: $model.autoRefresh)
                         .labelsHidden()
                         .toggleStyle(FlowQuotaToggleStyle())
-                        .disabled(state.busy)
+                        .disabled(!canReadLiveConnections)
                 }
                 Button { model.read(state: state, preserveExisting: model.snapshot != nil) } label: {
                     ZStack {
@@ -136,7 +142,7 @@ struct LiveConnectionsView: View {
                             let primary = filteredAndSorted(grouping.primary, source: batch.source)
                             let system = filteredAndSorted(grouping.system, source: batch.source)
                             if batch.truncated {
-                                Text("连接数较多，仅显示累计最高的 \(LiveConnectionBatch.maximumRows) 条。")
+                                Text("连接数较多，仅显示累计最高的 \(LiveConnectionBatch.maximumRows) 条，分组与总计不完整。")
                                     .font(.caption2)
                                     .foregroundStyle(.orange)
                                     .padding(.bottom, 6)
@@ -158,11 +164,12 @@ struct LiveConnectionsView: View {
                                     Divider().opacity(0.5)
                                 }
                                 if !system.isEmpty {
+                                    let systemRows = system.flatMap(\.rows)
                                     LiveConnectionDisclosure(
                                         title: "系统进程与其他",
                                         symbol: "gearshape",
-                                        subtitle: "\(system.count) 组 · \(grouping.systemRows.count) 条连接",
-                                        totals: LiveConnectionTotals(rows: grouping.systemRows)
+                                        subtitle: "\(system.count) 组 · \(systemRows.count) 条连接",
+                                        totals: LiveConnectionTotals(rows: systemRows)
                                     ) {
                                         ForEach(system) { group in
                                             LiveConnectionGroupView(
@@ -199,18 +206,26 @@ struct LiveConnectionsView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .appAppearance()
         .onAppear {
+            if !availableSources.contains(selectedSource), let first = availableSources.first {
+                selectedSource = first
+            }
             if model.snapshot == nil && !model.reading {
                 model.read(state: state)
+            }
+        }
+        .onChange(of: availableSources) { _, sources in
+            if !sources.contains(selectedSource), let first = sources.first {
+                selectedSource = first
             }
         }
         .task(id: model.autoRefresh) {
             guard model.autoRefresh else { return }
             while !Task.isCancelled && model.autoRefresh {
+                await model.waitForCurrentRead()
+                guard !Task.isCancelled && model.autoRefresh else { break }
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled && model.autoRefresh else { break }
-                if !model.reading {
-                    model.read(state: state, preserveExisting: true)
-                }
+                await model.readAndWait(state: state, preserveExisting: true)
             }
         }
         .onDisappear { model.clear(state: state) }

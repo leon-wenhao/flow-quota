@@ -22,6 +22,7 @@ import Sparkle
     @ObservationIgnored let sources = UpdateSourceFallback()
     @ObservationIgnored var pendingSourceCheck: Bool?
     @ObservationIgnored var sourceTask: Task<Void, Never>?
+    @ObservationIgnored private var sourceGeneration: UInt64 = 0
     @ObservationIgnored private var availability: NSKeyValueObservation?
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private let handoff: UpdateHandoff
@@ -165,6 +166,7 @@ import Sparkle
             return false
         }
         installing = true
+        sourceGeneration &+= 1
         sourceTask?.cancel()
         sourceTask = nil
         errorMessage = nil
@@ -226,16 +228,20 @@ import Sparkle
             checking = true
             let previousMessage = message
             message = "正在检测 GitHub 更新源…"
+            sourceGeneration &+= 1
+            let generation = sourceGeneration
             sourceTask?.cancel()
             sourceTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let url = self.githubFeedURL() else {
+                    guard !Task.isCancelled, generation == self.sourceGeneration, !self.installing else { return }
                     // Without a known primary feed URL the gate cannot run, so
                     // Sparkle keeps using its own configured source.
                     self.routeSourceCheck(self.sources.preflightFinished(failure: nil))
                     return
                 }
                 let outcome = await self.preflight(url)
+                guard !Task.isCancelled, generation == self.sourceGeneration, !self.installing else { return }
                 switch outcome {
                 case .cancelled:
                     // The check was cancelled, for example while quitting: end
@@ -254,15 +260,17 @@ import Sparkle
             Task { @MainActor [weak self] in self?.continueSourceCheck() }
         case .resolveGitee:
             message = "GitHub 更新源不可用，正在尝试 Gitee…"
+            sourceGeneration &+= 1
+            let generation = sourceGeneration
             sourceTask?.cancel()
             sourceTask = Task { @MainActor [weak self] in
                 do {
                     guard let load = self?.giteeFeed else { return }
                     let url = try await load()
-                    guard let self else { return }
+                    guard let self, !Task.isCancelled, generation == self.sourceGeneration, !self.installing else { return }
                     routeSourceCheck(sources.resolvedGitee(url))
                 } catch {
-                    guard let self else { return }
+                    guard let self, !Task.isCancelled, generation == self.sourceGeneration, !self.installing else { return }
                     routeSourceCheck(sources.giteeFailed(error.localizedDescription))
                 }
             }

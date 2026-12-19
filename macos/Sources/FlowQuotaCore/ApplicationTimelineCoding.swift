@@ -47,12 +47,17 @@ extension ApplicationUsageTimeline {
         let sources = try box.decode([Source].self, forKey: .sources)
         let rows = try box.decode([[Int64]].self, forKey: .rows)
         guard sources.count <= Self.maximumNamedSources + 1, rows.count <= Self.maximumRows,
-              minutes == query.bucketMinutes else { throw TimelineCodingError.invalid }
+              minutes == query.bucketMinutes, minutes > 0,
+              query.start.timeIntervalSince1970.isFinite, query.end.timeIntervalSince1970.isFinite,
+              query.end > query.start else { throw TimelineCodingError.invalid }
+        let queryStart = Int64((query.start.timeIntervalSince1970 * 1_000).rounded(.down))
+        let queryEnd = Int64((query.end.timeIntervalSince1970 * 1_000).rounded(.down))
+        let step = Int64(minutes) * 60_000
         var seenSources = Set<String>()
         for source in sources {
             guard source.appKey == nil || source.clashSourceID == nil,
                   source.appKey.map({ AppKey.isCanonical($0) }) ?? true,
-                  (source.clashSourceID?.utf8.count ?? 0) <= 8192,
+                  source.clashSourceID.map({ !$0.isEmpty && $0.utf8.count <= 8192 && !$0.contains("\0") }) ?? true,
                   !source.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   source.clashSourceID == nil || source.name.utf8.count <= 512,
                   !source.name.contains("\0") else { throw TimelineCodingError.invalid }
@@ -62,6 +67,8 @@ extension ApplicationUsageTimeline {
         var seenRows = Set<String>()
         let buckets = try rows.map { row -> ApplicationUsageBucket in
             guard row.count == 5, row[0] >= 0, row[0] < sources.count,
+                  row[1] >= 0, row[1] % 60_000 == 0,
+                  row[1] >= queryStart, row[1] < queryEnd, (row[1] - queryStart) % step == 0,
                   row[2] >= 0, row[3] >= 0, row[4] > 0,
                   !row[2].addingReportingOverflow(row[3]).overflow else { throw TimelineCodingError.invalid }
             let source = sources[Int(row[0])]
@@ -77,4 +84,7 @@ extension ApplicationUsageTimeline {
     }
 }
 
-private enum TimelineCodingError: Error { case invalid }
+private enum TimelineCodingError: LocalizedError {
+    case invalid
+    var errorDescription: String? { "应用分时数据格式无效或超出容量限制。" }
+}

@@ -15,11 +15,8 @@ struct PreferencesWindowView: View {
                 Divider()
                 content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .transaction { $0.animation = nil }
-                let feedback = ServiceFeedbackPresentation(state: state)
-                if !feedback.entries.isEmpty || feedback.working {
-                    Divider()
-                    ServiceFeedback(state: state).padding(.horizontal, 20).padding(.vertical, 8)
-                }
+                Divider()
+                ServiceFeedback(state: state).padding(.horizontal, 20).padding(.vertical, 8)
             }
         }
         .frame(minWidth: 820, minHeight: 620)

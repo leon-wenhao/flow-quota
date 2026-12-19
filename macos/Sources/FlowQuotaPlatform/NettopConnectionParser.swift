@@ -8,11 +8,25 @@ struct NettopConnectionParser {
     static let maximumInputRows = 4096
 
     static func parse(_ data: Data, capturedAt: Date, deadline: UInt64? = nil,
+                      truncatedInput: Bool = false,
                       resolve: (Int32, Date) -> AppIdentity? = { pid, date in
                           ProcessIdentityResolver().resolve(ProcessCounter(pid: pid,
                               uploadedBytes: 0, downloadedBytes: 0), capturedAt: date)?.identity
                       }) throws -> LiveConnectionBatch {
-        guard data.count <= maximumOutputBytes, let text = String(data: data, encoding: .utf8) else {
+        var inputTruncated = truncatedInput
+        let boundedData: Data
+        if data.count > maximumOutputBytes {
+            inputTruncated = true
+            let prefix = data.prefix(maximumOutputBytes)
+            if let lastNewline = prefix.lastIndex(of: 0x0A) {
+                boundedData = Data(prefix[..<lastNewline])
+            } else {
+                boundedData = Data(prefix)
+            }
+        } else {
+            boundedData = data
+        }
+        guard let text = String(data: boundedData, encoding: .utf8) else {
             throw LiveConnectionError.invalid
         }
         var headerSeen = false
@@ -26,7 +40,10 @@ struct NettopConnectionParser {
             }
             let line = String(raw)
             lineCount += 1
-            guard lineCount <= maximumInputRows else { throw LiveConnectionError.invalid }
+            if lineCount > maximumInputRows {
+                inputTruncated = true
+                break
+            }
             if line == ",bytes_in,bytes_out," {
                 guard !headerSeen else { throw LiveConnectionError.invalid }
                 headerSeen = true
@@ -44,32 +61,56 @@ struct NettopConnectionParser {
                   !up.addingReportingOverflow(down).overflow else { throw unsupported() }
             let label = fields.dropLast(3).joined(separator: ",").trimmingCharacters(in: .whitespaces)
             let protocolName = label.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-            if ["tcp", "tcp4", "tcp6", "udp", "udp4", "udp6"].contains(protocolName) {
-                guard let parent, LiveConnection.valid(label, maximum: 256) else { throw unsupported() }
+            if isConnectionRow(label: label, protocolName: protocolName) {
+                guard let parent else { throw unsupported() }
+                guard LiveConnection.valid(label, maximum: 256) else {
+                    if label.utf8.count > 256,
+                       !label.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+                        inputTruncated = true
+                        continue
+                    }
+                    throw unsupported()
+                }
                 let parsedDestination = parseRemoteDestination(from: label, proto: protocolName)
+                    .flatMap { LiveConnection.valid($0, maximum: 128) ? $0 : nil }
                 let row = LiveConnection(id: "nettop:\(rows.count)", processName: parent.name,
                     pid: parent.pid, processPath: parent.path, connection: label,
                     destination: parsedDestination, network: protocolName,
                     uploadedBytes: up, downloadedBytes: down)
-                try row.validate()
-                rows.append(row)
+                if (try? row.validate()) != nil {
+                    rows.append(row)
+                } else {
+                    inputTruncated = true
+                }
             } else {
-                guard let dot = label.lastIndex(of: "."), let pid = Int32(label[label.index(after: dot)...]), pid > 0 else {
+                guard let dot = label.lastIndex(of: "."), dot > label.startIndex,
+                      let pid = Int32(label[label.index(after: dot)...]), pid > 0 else {
                     throw unsupported()
                 }
-                let name = String(label[..<dot])
-                guard LiveConnection.valid(name, maximum: 256) else { throw LiveConnectionError.invalid }
+                let rawName = String(label[..<dot])
+                guard !rawName.isEmpty,
+                      !rawName.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                    throw LiveConnectionError.invalid
+                }
                 let identity = resolve(pid, capturedAt)
-                let path = identity.map { String($0.key.dropFirst($0.key.hasPrefix("app:") ? 4 : 5)) }
-                parent = (pid, identity?.name ?? name, path)
+                let rawPath = identity.map { String($0.key.dropFirst($0.key.hasPrefix("app:") ? 4 : 5)) }
+                let safePath = rawPath.flatMap { $0.utf8.count <= 512 ? $0 : nil }
+                let candidateName = identity?.name ?? rawName
+                let boundedName = DisplayTextBounds.truncateUTF8(candidateName, maximumUTF8Bytes: 256)
+                let finalName = boundedName.isEmpty ? "Unknown" : boundedName
+                parent = (pid, finalName, safePath)
             }
         }
         guard headerSeen else { throw unsupported() }
         let ordered = rows.sorted { $0.totalBytes == $1.totalBytes ? $0.id < $1.id : $0.totalBytes > $1.totalBytes }
         let result = LiveConnectionBatch(source: .nettop, rows: Array(ordered.prefix(LiveConnectionBatch.maximumRows)),
-                                         truncated: ordered.count > LiveConnectionBatch.maximumRows)
+                                         truncated: inputTruncated || ordered.count > LiveConnectionBatch.maximumRows)
         try result.validate()
         return result
+    }
+
+    private static func isConnectionRow(label: String, protocolName: String) -> Bool {
+        ["tcp", "tcp4", "tcp6", "udp", "udp4", "udp6"].contains(protocolName) && label.contains("<->")
     }
 
     private static func unsupported() -> PlatformError {

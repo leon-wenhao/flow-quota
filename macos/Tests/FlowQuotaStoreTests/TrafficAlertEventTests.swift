@@ -131,8 +131,10 @@ struct TrafficAlertEventTests {
             ("windowSeconds", 59), ("windowSeconds", 901), ("observedSeconds", 0),
             ("observedSeconds", 301), ("policyVersion", 0)]
         for (field, value) in fields {
-            let event = try decodedMutation(base, field: field, replacement: value)
-            await expectAlertError(.invalidEvent) { try await store.recordTrafficAlert(event) }
+            await expectAlertError(.invalidEvent) {
+                let event = try decodedMutation(base, field: field, replacement: value)
+                _ = try await store.recordTrafficAlert(event)
+            }
         }
         for key in ["   ", "signed:e\u{301}", String(repeating: "x", count: 2049), "x\0y"] {
             await expectAlertError(.invalidEvent) {

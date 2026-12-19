@@ -13,9 +13,14 @@ extension AgentRuntime {
                 // change must not allocate its interval to the new network category.
                 let requestScope = await self?.mihomoScope()
                 do {
-                    let response = try await Task.detached(priority: .utility) {
+                    let task = Task.detached(priority: .utility) {
                         try controller.readConnections()
-                    }.value
+                    }
+                    let response = try await withTaskCancellationHandler {
+                        try await task.value
+                    } onCancel: {
+                        task.cancel()
+                    }
                     try Task.checkCancellation()
                     await self?.ingestMihomo(response, generation: generation, requestScope: requestScope)
                 } catch is CancellationError {
@@ -33,36 +38,80 @@ extension AgentRuntime {
         guard generation == samplingGeneration else { return }
         do {
             let path = observeNetwork()
+            let day = try LocalDay.key(for: capturedAt, in: .current)
             let scope = try mihomoScope(path: path, at: capturedAt)
             guard requestScope == nil || requestScope == scope else {
                 mihomoAccumulator.resetBaseline()
                 return
             }
+            if path.state.trafficCategory != nil {
+                try await pruneIfNeeded(day: day)
+                let postPruneNow = Date()
+                guard generation == samplingGeneration,
+                      try LocalDay.key(for: postPruneNow, in: .current) == day,
+                      try mihomoScope(path: observeNetwork(), at: postPruneNow) == scope else {
+                    mihomoAccumulator.resetBaseline()
+                    clashAlertWindow.reset()
+                    return
+                }
+            }
             var next = mihomoAccumulator
             let uptime = samplingTime()
-            let snapshot = try next.consume(response, scope: scope, capturedAt: capturedAt,
+            var snapshot = try next.consume(response, scope: scope, capturedAt: capturedAt,
                 category: path.state.trafficCategory, uptime: uptime)
             if let category = path.state.trafficCategory {
-                try await store.recordClashSources(next.sourceIncrements, at: capturedAt, category: category)
-                invalidateReconciledTraffic(category)
+                let outcome = try await store.recordClashSources(next.sourceIncrements, at: capturedAt, category: category)
+                invalidateClashCaches(category)
+                if outcome.hasCapacityLimit {
+                    let note = outcome.rowLimitReached
+                        ? "当日 Clash 来源分钟记录已达容量上限，溢出新记录已跳过。"
+                        : "当日 Clash 来源已达容量上限，已跳过 \(outcome.droppedSources) 项溢出新来源。"
+                    clashCapacityNotices[category] = note
+                }
             }
-            // Storage may suspend this actor; do not accept a response after pause/path change.
-            guard generation == samplingGeneration, try mihomoScope(path: observeNetwork(), at: capturedAt) == scope else {
+            // Storage may suspend this actor; recheck against current wall clock & path before committing.
+            let postWriteNow = Date()
+            guard generation == samplingGeneration,
+                  try LocalDay.key(for: postWriteNow, in: .current) == day,
+                  try mihomoScope(path: observeNetwork(), at: postWriteNow) == scope else {
                 mihomoAccumulator.resetBaseline()
+                clashAlertWindow.reset()
                 return
             }
             mihomoAccumulator = next
+            let capacityNote = path.state.trafficCategory.flatMap { clashCapacityNotices[$0] }
+            if let capacityNote {
+                let nextMessage = snapshot.message.contains(capacityNote)
+                    ? snapshot.message : (snapshot.message + " " + capacityNote)
+                snapshot = MihomoProxySnapshot(status: snapshot.status,
+                    activeConnectionCount: snapshot.activeConnectionCount,
+                    uploadedBytes: snapshot.uploadedBytes, downloadedBytes: snapshot.downloadedBytes,
+                    sources: snapshot.sources, sampledAt: snapshot.sampledAt,
+                    message: nextMessage, day: snapshot.day, category: snapshot.category,
+                    capacityLimited: true)
+            }
             mihomoProxy = snapshot
+            // Alert window / policy faults are isolated and never reset the Mihomo sampling baseline.
             if let category = path.state.trafficCategory {
                 do {
                     let policy = try await store.trafficAlertPolicy(category: category)
-                    guard generation == samplingGeneration else { return }
-                    let day = try LocalDay.key(for: capturedAt, in: .current)
+                    let currentPath = observeNetwork()
+                    guard generation == samplingGeneration,
+                          currentPath.generation == path.generation,
+                          currentPath.state.trafficCategory == category,
+                          try LocalDay.key(for: Date(), in: .current) == day else {
+                        clashAlertWindow.reset()
+                        return
+                    }
                     try clashAlertWindow.consume(next.sourceIncrements, start: next.sourceIntervalStart, end: uptime,
-                        scope: "\(category.rawValue):\(day):\(path.generation):\(policy.version)", windowSeconds: policy.windowSeconds)
+                        scope: "\(category.rawValue):\(day):\(path.generation):\(policy.version)",
+                        windowSeconds: policy.windowSeconds)
+                    let limitNote = clashAlertWindow.sourceLimitReached
+                        ? "短时预警 Clash 来源已达 128 项上限，超出部分已折叠为其他未识别。" : nil
+                    clashAlertAttributionMessage = [limitNote, capacityNote].compactMap { $0 }.joined(separator: " ")
                 } catch {
                     clashAlertWindow.reset()
-                    mihomoSamplingFailed(error, generation: generation)
+                    clashAlertAttributionMessage = "预警 Clash 来源窗口暂不可用：\(error.localizedDescription)"
                 }
             }
         } catch {

@@ -66,13 +66,17 @@ struct ClashMinutePersistenceTests {
         let f = try StoreFixture(); defer { f.cleanup() }
         let store = try f.open()
         try await record(store, f, download: 800)
-        let sources = (0..<512).map { source("site:\($0)", download: 1) }
-        try await store.recordClashSources(sources, at: f.clock.now(), category: .metered)
+        let domains = (0..<384).map { source("target:domain:site\($0).example", download: 1) }
+        let apps = (0..<128).map { source("application:exec:/Applications/App\($0).app", download: 1) }
+        let initialOutcome = try await store.recordClashSources(domains + apps, at: f.clock.now(), category: .metered)
+        #expect(!initialOutcome.hasCapacityLimit)
         // Updating an existing source alongside an overflowing new source persists the existing one and skips overflow.
-        try await store.recordClashSources([sources[0], source("excess", download: 100)], at: f.clock.now(), category: .metered)
+        let overflowOutcome = try await store.recordClashSources([domains[0], source("target:domain:excess.example", download: 100)],
+            at: f.clock.now(), category: .metered)
+        #expect(overflowOutcome.droppedSources == 1 && !overflowOutcome.rowLimitReached && overflowOutcome.hasCapacityLimit)
         #expect(try await store.clashMinuteRows(day: f.day, category: .metered).count == 512)
         let result = try #require(try await store.dailyClashBreakdown(day: f.day, category: .metered))
-        #expect(result.sources.first { $0.id == "site:0" }?.downloadedBytes == 2)
+        #expect(result.sources.first { $0.id == domains[0].id }?.downloadedBytes == 2)
         #expect(result.sources.first { !$0.identified }?.downloadedBytes == 287)
         let db = try SQLiteConnection(path: f.path)
         try db.execute("""
@@ -88,7 +92,7 @@ struct ClashMinutePersistenceTests {
         try db.close(); try await store.close()
     }
 
-    @Test func minuteRowCapacityRollsBackExistingUpdatesAndIndexedReadsRemainBounded() async throws {
+    @Test func minuteRowCapacitySkipsOverflowWithoutRollingBackExistingUpdates() async throws {
         let f = try StoreFixture(); defer { f.cleanup() }
         let store = try f.open()
         let db = try SQLiteConnection(path: f.path)
@@ -98,12 +102,22 @@ struct ClashMinutePersistenceTests {
             INSERT INTO clash_source_usage_minutes
             SELECT ?, 'metered', ? + (n / 256) * 60000, 'site:' || (n % 256), 'Site ' || (n % 256), 1, 0, 1, 1 FROM cells
             """, [.text(f.day), .integer(start)])
-        do {
-            let existing = ClashUsageSource(id: "site:0", name: "Site 0", uploadedBytes: 0, downloadedBytes: 10)
-            try await store.recordClashSources([existing], at: f.clock.now().addingTimeInterval(256 * 60), category: .metered)
-            Issue.record("Expected minute capacity error")
-        } catch {}
+        let existing = ClashUsageSource(id: "site:0", name: "Site 0", uploadedBytes: 0, downloadedBytes: 10)
+        let newMinuteOutcome = try await store.recordClashSources([existing],
+            at: f.clock.now().addingTimeInterval(256 * 60), category: .metered)
+        #expect(newMinuteOutcome == ClashSourceWriteOutcome(droppedSources: 1, rowLimitReached: true))
         #expect(try db.scalar("SELECT COUNT(*) FROM clash_source_usage_minutes") == 65536)
+        // Updating an already-existing cell in the same batch as an overflowing new cell still commits the update.
+        let mixedOutcome = try await store.recordClashSources([
+            existing,
+            ClashUsageSource(id: "application:exec:/NewApp", name: "NewApp（Clash）", uploadedBytes: 0, downloadedBytes: 5)
+        ], at: f.clock.now(), category: .metered)
+        #expect(mixedOutcome == ClashSourceWriteOutcome(droppedSources: 1, rowLimitReached: true))
+        #expect(try db.scalar("SELECT COUNT(*) FROM clash_source_usage_minutes") == 65536)
+        #expect(try db.scalar("""
+            SELECT downloaded_bytes FROM clash_source_usage_minutes
+            WHERE day = ? AND category = 'metered' AND minute_start_ms = ? AND source_id = 'site:0'
+            """, [.text(f.day), .integer(start)]) == 11)
         let began = ContinuousClock.now
         let rows = try await store.clashMinuteRows(day: f.day, category: .metered, start: start, end: start + 3_600_000)
         #expect(rows.count == 15_360)

@@ -48,6 +48,19 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         observePresentation()
     }
 
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                if let localPanelMonitor { NSEvent.removeMonitor(localPanelMonitor) }
+                if let globalPanelMonitor { NSEvent.removeMonitor(globalPanelMonitor) }
+                if !stopped {
+                    NSStatusBar.system.removeStatusItem(statusItem)
+                }
+            }
+        }
+    }
+
     func stop() {
         guard !stopped else { return }
         stopped = true

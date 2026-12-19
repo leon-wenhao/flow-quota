@@ -53,6 +53,8 @@ private final class StubFeedProtocol: URLProtocol {
         case "/cancel":
             // How URLSession reports a cancelled request to the protocol client.
             client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+        case "/timeout":
+            client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
         default:
             break // No answer at all: the deadline decides.
         }
@@ -97,6 +99,13 @@ private func stubFeedSession() -> URLSession {
                                                        session: stubFeedSession(), deadline: 0.3)
     #expect(outcome == .timedOut)
     #expect(Date().timeIntervalSince(started) < 5)
+    #expect(UpdateSourcePreflight.reason(for: outcome, deadline: 5) == "5 秒内未响应")
+}
+
+@Test func preflightMapsURLErrorTimedOutToTimedOutOutcome() async {
+    let outcome = await UpdateSourcePreflight.outcome(for: URL(string: "https://feed.test/timeout")!,
+                                                       session: stubFeedSession(), deadline: 5)
+    #expect(outcome == .timedOut)
     #expect(UpdateSourcePreflight.reason(for: outcome, deadline: 5) == "5 秒内未响应")
 }
 
