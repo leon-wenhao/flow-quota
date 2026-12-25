@@ -290,6 +290,45 @@ struct AgentAuditRegressionTests {
         }
         try await store.close()
     }
+
+    @Test func pausedMonitoringIntentSurvivesAgentRestartAndCorruptionFailsSafePaused() async throws {
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let intentURL = dir.appendingPathComponent("monitoring-intent.json")
+        let intentStore = MonitoringIntentStore(fileURL: intentURL)
+        let clock = MutablePathClock()
+
+        let runtime1 = AgentRuntime(store: store, intentStore: intentStore,
+                                    networkObservation: { clock.currentPath() },
+                                    samplingTime: { clock.currentUptime() })
+        _ = try await runtime1.handle(.stopProtection)
+        #expect(try intentStore.readPaused() == true)
+
+        // Simulated LaunchAgent restart must keep monitoring paused rather than resuming collection.
+        let runtime2 = AgentRuntime(store: store, intentStore: intentStore,
+                                    networkObservation: { clock.currentPath() },
+                                    samplingTime: { clock.currentUptime() })
+        await runtime2.applyStartupMonitoringIntent()
+        #expect(await runtime2.monitoring == .paused)
+        #expect(await runtime2.samplingTask == nil)
+        #expect(await runtime2.interfaceTask == nil)
+
+        // Termination of an active agent does not overwrite an unpaused intent.
+        try intentStore.savePaused(false)
+        await runtime2.shutdownForTermination()
+        #expect(try intentStore.readPaused() == false)
+
+        // Corrupt intent file fails safe into paused with a visible diagnostic message.
+        try Data("{corrupt".utf8).write(to: intentURL)
+        let runtime3 = AgentRuntime(store: store, intentStore: intentStore,
+                                    networkObservation: { clock.currentPath() },
+                                    samplingTime: { clock.currentUptime() })
+        await runtime3.applyStartupMonitoringIntent()
+        #expect(await runtime3.monitoring == .paused)
+        #expect(await runtime3.samplingTask == nil)
+        #expect(await runtime3.monitoringMessage.contains("保持暂停"))
+        try await store.close()
+    }
 }
 
 private extension QuotaStore {

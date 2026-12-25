@@ -8,6 +8,8 @@ import Testing
 @MainActor final class FakeAgentClient: AgentServiceClient {
     var state: AgentSnapshot
     var fetchFails = false
+    var enableFails = false
+    var repairFails = false
     var liveConnectionResult: LiveConnectionSnapshot?
     private var liveConnectionGates: [UUID: CheckedContinuation<Void, Never>] = [:]
     var hasHeldLiveConnections: Bool { !liveConnectionGates.isEmpty }
@@ -33,6 +35,8 @@ import Testing
     var acknowledgementFails = false
     var acknowledgements: [QuotaNotificationKey] = []
     var alertAcknowledgements: [String] = []
+    var alertDetailsByID: [String: TrafficAlertEvent] = [:]
+    var alertDetailsRequests: [String] = []
     var historyOffsets: [Int] = []
     var holdAlertPolicySave = false
     var alertPolicySaveGate: CheckedContinuation<Void, Never>?
@@ -56,8 +60,13 @@ import Testing
                               interfaceUsage: interfaceUsage, interfaceSampledAt: interfaceSampledAt,
                               interfaceMessage: interfaceMessage)
     }
-    func enableAgent() async throws { enabledCount += 1 }
-    func repairDevelopmentAgent() async throws {}
+    func enableAgent() async throws {
+        enabledCount += 1
+        if enableFails { throw PlatformError.timeout }
+    }
+    func repairDevelopmentAgent() async throws {
+        if repairFails { throw PlatformError.timeout }
+    }
     func fetchLiveConnections(id: UUID, category: TrafficCategory) async throws -> LiveConnectionSnapshot {
         liveConnectionRequests.append(id)
         if holdLiveConnections {
@@ -115,6 +124,13 @@ import Testing
     func acknowledgeTrafficAlert(id: String) async throws {
         if acknowledgementFails { throw PlatformError.unavailable("test ACK failure") }
         alertAcknowledgements.append(id)
+    }
+    func fetchTrafficAlertDetails(id: String, day: String, category: TrafficCategory) async throws -> TrafficAlertEvent {
+        alertDetailsRequests.append(id)
+        guard let event = alertDetailsByID[id] else {
+            throw PlatformError.unavailable("test alert details missing")
+        }
+        return event
     }
     func stopForTermination(onRecovery: @escaping @MainActor () -> Void) async throws {
         if recoveringStop { onRecovery() }

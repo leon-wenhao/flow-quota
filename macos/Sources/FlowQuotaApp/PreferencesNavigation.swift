@@ -35,11 +35,31 @@ final class PreferencesNavigation {
 
     var page: Page = .applications
     var application: ApplicationSnapshot?
+    var applicationCategory: TrafficCategory?
+    var highlightedAlertID: String?
     var showsLiveConnections = false
 
     func select(_ page: Page) {
         self.page = page
         application = nil
+        applicationCategory = nil
+        highlightedAlertID = nil
         showsLiveConnections = false
+    }
+
+    func apply(_ destination: NotificationDestination, state: AppState) {
+        switch destination {
+        case .trafficAlert(let category, let alertID):
+            state.selectedTrafficCategory = category
+            select(.history)
+            highlightedAlertID = alertID
+        case .appReminder(let category, let appKey):
+            state.selectedTrafficCategory = category
+            select(.applications)
+            if let matched = state.applications.first(where: { $0.identity.key == appKey }) {
+                application = matched
+                applicationCategory = category
+            }
+        }
     }
 }

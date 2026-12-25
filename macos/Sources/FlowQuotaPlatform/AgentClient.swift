@@ -74,23 +74,34 @@ import ServiceManagement
     /// Cold boots and fresh LaunchAgent registrations can take more than one
     /// short XPC timeout while launchd spawns the helper and SQLite finishes
     /// cross-day retention maintenance before resuming the XPC listener.
-    private func verifyAgentReady(attempts: Int = 3, timeout: TimeInterval = 8,
+    private func verifyAgentReady(attempts: Int = 3, connectionAttempts: Int = 6,
+                                  timeout: TimeInterval = 8,
                                   retryDelay: Duration = .seconds(1)) async throws {
-        try await Self.retryStartupProbe(attempts: attempts, retryDelay: retryDelay) {
+        try await Self.retryStartupProbe(attempts: attempts, connectionAttempts: connectionAttempts,
+                                         retryDelay: retryDelay) {
             _ = try await self.fetchSnapshot(timeout: timeout)
         }
     }
 
-    static func retryStartupProbe(attempts: Int = 3, retryDelay: Duration = .seconds(1),
+    static func retryStartupProbe(attempts: Int = 3, connectionAttempts: Int? = nil,
+                                  retryDelay: Duration = .seconds(1),
                                   probe: () async throws -> Void) async throws {
-        let limit = max(1, attempts)
-        for attempt in 1...limit {
+        let timeoutLimit = max(1, attempts)
+        let connectionLimit = max(timeoutLimit, connectionAttempts ?? timeoutLimit)
+        var timeoutFailures = 0
+        var totalFailures = 0
+        while true {
             try Task.checkCancellation()
             do {
                 try await probe()
                 return
             } catch let error as PlatformError where isTransientStartupFailure(error) {
-                guard attempt < limit else { throw error }
+                totalFailures += 1
+                if case .timeout = error {
+                    timeoutFailures += 1
+                    guard timeoutFailures < timeoutLimit else { throw error }
+                }
+                guard totalFailures < connectionLimit else { throw error }
                 try await Task.sleep(for: retryDelay)
             }
         }

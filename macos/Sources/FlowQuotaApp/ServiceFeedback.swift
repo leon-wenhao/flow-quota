@@ -38,7 +38,20 @@ struct ServiceFeedback: View {
         .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("操作反馈").font(.headline)
+                    HStack {
+                        Text("操作反馈").font(.headline)
+                        Spacer()
+                        if state.hasDismissibleFeedback {
+                            Button("清除") {
+                                state.clearMessages()
+                                if ServiceFeedbackPresentation(state: state).entries.isEmpty {
+                                    showsDetails = false
+                                }
+                            }
+                            .flowQuotaTextAction()
+                            .controlSize(.small)
+                        }
+                    }
                     ForEach(Array(feedback.entries.enumerated()), id: \.offset) { _, entry in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.title).font(.subheadline.weight(.semibold))

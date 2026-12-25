@@ -232,6 +232,30 @@ struct AgentConnectionRecoveryTests {
         }
         #expect(timeoutAttempts == 3)
     }
+
+    @Test func startupProbeAllowsExtraFastConnectionRetriesWithoutGrowingTimeoutBudget() async throws {
+        var attempts = 0
+        try await AgentClient.retryStartupProbe(attempts: 3, connectionAttempts: 6, retryDelay: .milliseconds(1)) {
+            attempts += 1
+            if attempts < 6 { throw PlatformError.connectionFailed("launchd still spawning") }
+        }
+        #expect(attempts == 6)
+
+        var mixedAttempts = 0
+        do {
+            try await AgentClient.retryStartupProbe(attempts: 3, connectionAttempts: 6, retryDelay: .milliseconds(1)) {
+                mixedAttempts += 1
+                if mixedAttempts == 1 { throw PlatformError.connectionFailed("launchd spawning") }
+                throw PlatformError.timeout
+            }
+            Issue.record("Timeout cap must still stop retries after 3 timeouts")
+        } catch PlatformError.timeout {
+            // Expected timeout cap reached on attempt 4 (1 connectionFailed + 3 timeouts).
+        } catch {
+            Issue.record("Expected timeout error, got \(error)")
+        }
+        #expect(mixedAttempts == 4)
+    }
 }
 
 @MainActor

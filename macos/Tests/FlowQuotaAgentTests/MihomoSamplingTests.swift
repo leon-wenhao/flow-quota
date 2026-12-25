@@ -13,6 +13,7 @@ private final class MihomoSamplingFixture: InterfaceCounterReading, @unchecked S
     private var failing = false
     private var physicalReads = 0
     private var requests = 0
+    private var scheduledFlip: (remaining: Int, state: NetworkState, generation: UInt64)?
     let origin = Calendar.current.startOfDay(for: Date()).addingTimeInterval(3_600)
 
     var controller: MihomoControllerClient {
@@ -27,7 +28,23 @@ private final class MihomoSamplingFixture: InterfaceCounterReading, @unchecked S
     }
     var readCount: Int { lock.withLock { physicalReads } }
     var requestCount: Int { lock.withLock { requests } }
-    func path() -> NetworkObservation { lock.withLock { observation } }
+    func path() -> NetworkObservation {
+        lock.withLock {
+            if let flip = scheduledFlip {
+                if flip.remaining <= 1 {
+                    scheduledFlip = nil
+                    observation = NetworkObservation(state: flip.state, message: "simulated",
+                                                     generation: flip.generation, interfaceIndexes: [4])
+                } else {
+                    scheduledFlip = (flip.remaining - 1, flip.state, flip.generation)
+                }
+            }
+            return observation
+        }
+    }
+    func schedulePathFlip(afterObservations count: Int, to state: NetworkState, generation: UInt64) {
+        lock.withLock { scheduledFlip = (count, state, generation) }
+    }
     func clock() -> UInt64 { lock.withLock { uptime } }
     func setPath(_ state: NetworkState, generation: UInt64 = 7) {
         lock.withLock {
@@ -302,5 +319,43 @@ struct MihomoSamplingTests {
                 #expect(try await store.interfaceUsage(day: day, category: category) == data.interfaceUsage)
             }
         }
+    }
+
+    @Test func pathChangeAfterClashStoreCommitPreservesCommittedSubtotalsAndRebaselinesNextFrame() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try QuotaStore(path: folder.appendingPathComponent("quota.sqlite").path)
+        let fixture = MihomoSamplingFixture()
+        let runtime = AgentRuntime(store: store, interfaceReader: fixture,
+            networkObservation: { fixture.path() }, samplingTime: { fixture.clock() }, mihomoController: fixture.controller)
+        defer { Task { try? await store.close() } }
+
+        let day = try LocalDay.key(for: fixture.origin, in: .current)
+        // Frame 1 establishes baseline on .expensive (gen 7).
+        try await fixture.feed(100, at: 0, to: runtime)
+        // Frame 2: call 1 (initial) + call 2 (post-prune) see .expensive (gen 7);
+        // call 3 (post-write, right after SQLite commit) sees .ordinary (gen 8).
+        fixture.schedulePathFlip(afterObservations: 3, to: .ordinary, generation: 8)
+        try await fixture.feed(110, at: 2, to: runtime)
+
+        // Both SQLite and in-memory session totals must preserve the committed metered delta (10 up / 20 down).
+        let stored = try await store.dailyClashObservations(day: day, category: .metered)
+        #expect(stored.first?.uploadedBytes == 10)
+        #expect(stored.first?.downloadedBytes == 20)
+        let meteredSnap = try await runtime.snapshot().usage(for: .metered)?.mihomoProxy
+        #expect(meteredSnap?.uploadedBytes == 10)
+        #expect(meteredSnap?.downloadedBytes == 20)
+        #expect(meteredSnap?.sources.first?.totalBytes == 30)
+
+        // Subsequent frame on .ordinary (gen 8) starts a fresh baseline rather than bridging across paths.
+        try await fixture.feed(5_000, at: 4, to: runtime)
+        let ordinaryBaseline = try await runtime.snapshot().usage(for: .ordinary)?.mihomoProxy
+        #expect(ordinaryBaseline?.totalBytes == 0)
+        try await fixture.feed(5_005, at: 6, to: runtime)
+        let ordinaryDelta = try await runtime.snapshot().usage(for: .ordinary)?.mihomoProxy
+        #expect(ordinaryDelta?.uploadedBytes == 5)
+        #expect(ordinaryDelta?.downloadedBytes == 10)
+        try await store.close()
     }
 }

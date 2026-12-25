@@ -32,7 +32,12 @@ struct PreferencesWindowView: View {
             if !shown { connectionsModel.clear(state: state) }
         }
         .disclosureGroupStyle(FullRowDisclosureStyle())
-        .onChange(of: state.selectedTrafficCategory) { _, _ in navigation.application = nil }
+        .onChange(of: state.selectedTrafficCategory) { _, newCategory in
+            if navigation.applicationCategory != newCategory {
+                navigation.application = nil
+                navigation.applicationCategory = nil
+            }
+        }
     }
 
     private var toolbar: some View {
@@ -59,7 +64,10 @@ struct PreferencesWindowView: View {
 
     @ViewBuilder private var content: some View {
         if navigation.page == .applications && navigation.application == nil {
-            ApplicationListView(state: state) { navigation.application = $0 }
+            ApplicationListView(state: state) {
+                navigation.application = $0
+                navigation.applicationCategory = state.selectedTrafficCategory
+            }
                 .id(state.selectedTrafficCategory).padding(20)
         } else {
             GeometryReader { viewport in
@@ -92,6 +100,7 @@ struct PreferencesWindowView: View {
                 TrafficMeasurementDetailsView(state: state) { app in
                     navigation.select(.applications)
                     navigation.application = app
+                    navigation.applicationCategory = state.selectedTrafficCategory
                 }
                 DisclosureGroup("采集状态与网络说明") {
                     VStack(alignment: .leading, spacing: 10) {
@@ -103,7 +112,7 @@ struct PreferencesWindowView: View {
                 .disclosureGroupStyle(FullRowDisclosureStyle(card: true))
             }
         case .reminders: ReminderSettingsView(state: state).id(state.selectedTrafficCategory)
-        case .history: TrafficAlertHistoryView(state: state).id(state.selectedTrafficCategory)
+        case .history: TrafficAlertHistoryView(state: state, highlightedAlertID: navigation.highlightedAlertID).id(state.selectedTrafficCategory)
         case .general: SettingsView(state: state)
         case .about: AboutView(state: state)
         case .help:

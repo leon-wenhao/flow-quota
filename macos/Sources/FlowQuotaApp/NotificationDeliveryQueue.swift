@@ -11,15 +11,17 @@ final class NotificationDeliveryQueue<Event: Identifiable> where Event.ID == Str
     @ObservationIgnored private var scheduled = Set<String>()
     @ObservationIgnored private var acknowledged = Set<String>()
     @ObservationIgnored private let authorization: @MainActor () async throws -> UNAuthorizationStatus
+    @ObservationIgnored private let prepare: (@MainActor (Event) async -> Event)?
     @ObservationIgnored private let schedule: @MainActor (Event) async throws -> Void
     @ObservationIgnored private let acknowledge: @MainActor (Event) async throws -> Void
     @ObservationIgnored private let name: @MainActor (Event) -> String
 
     init(authorization: @escaping @MainActor () async throws -> UNAuthorizationStatus,
+         prepare: (@MainActor (Event) async -> Event)? = nil,
          schedule: @escaping @MainActor (Event) async throws -> Void,
          acknowledge: @escaping @MainActor (Event) async throws -> Void,
          name: @escaping @MainActor (Event) -> String) {
-        self.authorization = authorization; self.schedule = schedule
+        self.authorization = authorization; self.prepare = prepare; self.schedule = schedule
         self.acknowledge = acknowledge; self.name = name
     }
 
@@ -56,7 +58,9 @@ final class NotificationDeliveryQueue<Event: Identifiable> where Event.ID == Str
             guard !Task.isCancelled, isEligible(notification) else { return }
             do {
                 if !scheduled.contains(notification.id) {
-                    try await schedule(notification)
+                    let prepared = if let prepare { await prepare(notification) } else { notification }
+                    guard !Task.isCancelled, isEligible(notification) else { return }
+                    try await schedule(prepared)
                     scheduled.insert(notification.id)
                 }
                 guard !Task.isCancelled, isEligible(notification) else { return }

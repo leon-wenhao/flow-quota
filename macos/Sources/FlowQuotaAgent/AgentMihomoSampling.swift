@@ -70,14 +70,11 @@ extension AgentRuntime {
                 }
             }
             // Storage may suspend this actor; recheck against current wall clock & path before committing.
+            guard generation == samplingGeneration else { return }
             let postWriteNow = Date()
-            guard generation == samplingGeneration,
-                  try LocalDay.key(for: postWriteNow, in: .current) == day,
-                  try mihomoScope(path: observeNetwork(), at: postWriteNow) == scope else {
-                mihomoAccumulator.resetBaseline()
-                clashAlertWindow.reset()
-                return
-            }
+            let postWriteDay = try LocalDay.key(for: postWriteNow, in: .current)
+            let scopeUnchanged = try postWriteDay == day
+                && mihomoScope(path: observeNetwork(), at: postWriteNow) == scope
             mihomoAccumulator = next
             let capacityNote = path.state.trafficCategory.flatMap { clashCapacityNotices[$0] }
             if let capacityNote {
@@ -89,6 +86,16 @@ extension AgentRuntime {
                     sources: snapshot.sources, sampledAt: snapshot.sampledAt,
                     message: nextMessage, day: snapshot.day, category: snapshot.category,
                     capacityLimited: true)
+            }
+            guard scopeUnchanged else {
+                // Keep committed bucket subtotals in sync with SQLite while invalidating
+                // continuity so the next frame on the new path/day starts a fresh baseline.
+                mihomoAccumulator.resetBaseline()
+                clashAlertWindow.reset()
+                if postWriteDay == day {
+                    mihomoProxy = snapshot
+                }
+                return
             }
             mihomoProxy = snapshot
             // Alert window / policy faults are isolated and never reset the Mihomo sampling baseline.

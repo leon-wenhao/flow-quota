@@ -17,6 +17,7 @@ struct TrafficAlertHistoryTable: View {
     let events: [TrafficAlertEvent]
     var loadDetails: TrafficAlertDetailsLoader? = nil
     var unavailableReason: String? = nil
+    var highlightedAlertID: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,7 +26,8 @@ struct TrafficAlertHistoryTable: View {
                 TrafficAlertEmptyRow(reason: unavailableReason)
             } else {
                 ForEach(events) { event in
-                    TrafficAlertTableRow(event: event, loadDetails: loadDetails)
+                    TrafficAlertTableRow(event: event, loadDetails: loadDetails,
+                                         highlightedAlertID: highlightedAlertID)
                     if event.id != events.last?.id { Divider().padding(.horizontal, TrafficAlertTableLayout.padding) }
                 }
             }
@@ -82,6 +84,7 @@ private struct TrafficAlertEmptyRow: View {
 private struct TrafficAlertTableRow: View {
     let event: TrafficAlertEvent
     let loadDetails: TrafficAlertDetailsLoader?
+    var highlightedAlertID: String? = nil
     @State private var detailsExpanded = false
 
     private var source: SystemProcessClassification {
@@ -152,6 +155,12 @@ private struct TrafficAlertTableRow: View {
                     .padding(TrafficAlertTableLayout.padding)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+        .onAppear {
+            if highlightedAlertID == event.id { detailsExpanded = true }
+        }
+        .onChange(of: highlightedAlertID) { _, newID in
+            if newID == event.id { detailsExpanded = true }
         }
     }
 }

@@ -41,7 +41,7 @@ struct ClashSourceRow: View {
                 usage: UsageFormatter.bytes(usage),
                 share: share,
                 barTint: isDomainOrIP ? .teal : .accentColor,
-                tag: compact ? nil : "Clash",
+                tag: nil,
                 compact: compact
             )
         }

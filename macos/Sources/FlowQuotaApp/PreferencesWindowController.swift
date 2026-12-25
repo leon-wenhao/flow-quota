@@ -16,13 +16,21 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { nil }
 
     func showApplication(_ application: ApplicationSnapshot) {
-        show(.applications)
+        navigation.select(.applications)
         navigation.application = application
+        navigation.applicationCategory = state.selectedTrafficCategory
+        presentWindow()
+    }
+
+    func openNotification(_ destination: NotificationDestination) {
+        navigation.apply(destination, state: state)
+        presentWindow()
     }
 
     func showLiveConnections() {
-        show(.details)
+        navigation.select(.details)
         navigation.showsLiveConnections = true
+        presentWindow()
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -31,6 +39,10 @@ final class PreferencesWindowController: NSWindowController, NSWindowDelegate {
 
     func show(_ page: PreferencesNavigation.Page = .applications) {
         navigation.select(page)
+        presentWindow()
+    }
+
+    private func presentWindow() {
         if window == nil {
             // The charts page contains a timeline and two directional pies; give the first layout enough viewport to show both.
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 800),

@@ -65,3 +65,23 @@ import Testing
     #expect(scheduler.scheduled.isEmpty)
     #expect(client.acknowledgements.isEmpty)
 }
+
+@MainActor @Test func backgroundLoopSkipsRefreshWhileOperationIsBusy() async throws {
+    let client = FakeAgentClient(monitoring: .collecting, sampledAt: Date())
+    let state = AppState(client: client, scheduler: FakeReminderScheduler())
+    let monitor = AppMonitor(state: state, interval: .milliseconds(10))
+    var resumeOperation: CheckedContinuation<Void, Never>?
+    state.perform("正在启用本地服务") { _ in
+        await withCheckedContinuation { resumeOperation = $0 }
+    }
+    #expect(state.busy)
+    monitor.start()
+    defer { monitor.stop() }
+    try await Task.sleep(for: .milliseconds(45))
+    #expect(client.fetchCount == 0)
+    resumeOperation?.resume()
+    await finishOperation(state)
+    let deadline = ContinuousClock.now + .seconds(2)
+    while client.fetchCount < 1 && ContinuousClock.now < deadline { await Task.yield() }
+    #expect(client.fetchCount >= 1)
+}

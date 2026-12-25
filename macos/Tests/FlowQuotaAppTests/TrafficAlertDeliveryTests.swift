@@ -96,3 +96,108 @@ func trafficEvent(kind: TrafficAlertKind = .interfaceBurst) throws -> TrafficAle
     #expect(draft.policy?.windowSeconds == 300)
     #expect(draft.policy?.version == 8)
 }
+
+@MainActor @Test func interfaceBurstNotificationPinpointsMergedAppBytesAndFallsBackCleanly() throws {
+    let day = try LocalDay.key(for: Date(), in: .current)
+    let now = Date()
+    let chromeKey = "app:/Applications/Google Chrome.app"
+    let wechatKey = "app:/Applications/WeChat.app"
+    let clashKey = "exec:/Library/Application Support/clash-verge-service/cores/verge-mihomo"
+    let applications = TrafficAlertApplications(items: [
+        TrafficAlertApplication(identity: AppIdentity(key: chromeKey, name: "Google Chrome"),
+            uploadedBytes: 6_000_000, downloadedBytes: 100_000_000),
+        TrafficAlertApplication(identity: AppIdentity(key: clashKey, name: "verge-mihomo"),
+            uploadedBytes: 0, downloadedBytes: 90_000_000,
+            clashSources: [
+                ClashUsageSource(id: "application:" + chromeKey, name: "Google Chrome（Clash）",
+                    uploadedBytes: 0, downloadedBytes: 90_000_000)
+            ]),
+        TrafficAlertApplication(identity: AppIdentity(key: wechatKey, name: "微信"),
+            uploadedBytes: 5_000_000, downloadedBytes: 10_000_000),
+    ], observedAt: now)
+    let event = TrafficAlertEvent(category: .metered, day: day, kind: .interfaceBurst,
+        sourceName: "本机计量接口", observedBytes: 215_000_000, thresholdBytes: 200_000_000,
+        windowSeconds: 180, observedSeconds: 42, policyVersion: 1, occurredAt: now,
+        applications: applications)
+
+    let request = SystemReminderScheduler.request(for: event)
+    #expect(request.content.title.contains("流量激增"))
+    #expect(request.content.title.contains("215 MB"))
+    // Direct (106 MB) + Clash (90 MB) for Chrome are merged into 196 MB in the subtitle.
+    #expect(request.content.subtitle.contains("Google Chrome"))
+    #expect(request.content.subtitle.contains("196 MB"))
+    #expect(request.content.body.contains("42 秒"))
+    #expect(request.content.body.contains("微信 15 MB"))
+    #expect(!request.content.body.contains("已阻断"))
+
+    // Route metadata round-trips for notification tap navigation.
+    let route = NotificationRoute.destination(userInfo: request.content.userInfo, identifier: request.identifier)
+    #expect(route == .trafficAlert(category: .metered, alertID: event.id))
+
+    // Summary-only fallback still puts the summary into subtitle instead of burying it.
+    let summaryOnly = event.summaryOnly()
+    let fallback = SystemReminderScheduler.request(for: summaryOnly)
+    #expect(fallback.content.subtitle.contains("Google Chrome"))
+}
+
+@MainActor @Test func clashApplicationBurstNotificationHighlightsTopSubSourceAndEnrichesBeforeScheduling() async throws {
+    let day = try LocalDay.key(for: Date(), in: .current)
+    let now = Date()
+    let clashKey = "exec:/Library/Application Support/clash-verge-service/cores/verge-mihomo"
+    let apps = TrafficAlertApplications(items: [
+        TrafficAlertApplication(identity: AppIdentity(key: clashKey, name: "verge-mihomo"),
+            uploadedBytes: 10_000_000, downloadedBytes: 200_000_000,
+            clashSources: [
+                ClashUsageSource(id: "application:app:/Applications/Cursor.app", name: "Cursor（Clash）",
+                    uploadedBytes: 10_000_000, downloadedBytes: 185_000_000),
+                ClashUsageSource(id: "target:domain:github.com", name: "github.com（Clash）",
+                    uploadedBytes: 0, downloadedBytes: 15_000_000),
+            ])
+    ], observedAt: now)
+    let fullEvent = TrafficAlertEvent(category: .ordinary, day: day, kind: .applicationBurst,
+        sourceKey: clashKey, sourceName: "verge-mihomo", observedBytes: 210_000_000,
+        thresholdBytes: 200_000_000, windowSeconds: 180, observedSeconds: 30, policyVersion: 1,
+        occurredAt: now, applications: apps)
+    let summaryEvent = fullEvent.summaryOnly()
+
+    let client = FakeAgentClient()
+    client.alertDetailsByID[fullEvent.id] = fullEvent
+    let scheduler = FakeReminderScheduler()
+    let queue = TrafficAlertDelivery(client: client, scheduler: scheduler)
+    await queue.deliver([summaryEvent])
+
+    #expect(client.alertDetailsRequests == [fullEvent.id])
+    #expect(scheduler.scheduledAlerts.count == 1)
+    let delivered = try #require(scheduler.scheduledAlerts.first)
+    #expect(delivered.applications != nil)
+    let request = SystemReminderScheduler.request(for: delivered)
+    #expect(request.content.title.contains("Clash 流量激增 210 MB"))
+    #expect(request.content.subtitle.contains("Cursor（Clash）"))
+    #expect(request.content.subtitle.contains("195 MB"))
+    #expect(request.content.body.contains("github.com（Clash） 15 MB"))
+    #expect(NotificationRoute.destination(userInfo: request.content.userInfo, identifier: request.identifier)
+            == .trafficAlert(category: .ordinary, alertID: fullEvent.id))
+}
+
+@MainActor @Test func notificationTapRoutesToHistoryAndAppReminderTargets() async throws {
+    let app = try application(used: 120)
+    let client = FakeAgentClient(applications: [app], monitoring: .collecting, sampledAt: Date(), network: .expensive)
+    let state = AppState(client: client)
+    await state.refresh()
+    let navigation = PreferencesNavigation()
+
+    navigation.apply(.trafficAlert(category: .ordinary, alertID: "alert-123"), state: state)
+    #expect(state.selectedTrafficCategory == .ordinary)
+    #expect(navigation.page == .history)
+    #expect(navigation.highlightedAlertID == "alert-123")
+
+    let reminder = try reminder()
+    let request = SystemReminderScheduler.request(for: reminder)
+    let parsed = NotificationRoute.destination(userInfo: request.content.userInfo, identifier: request.identifier)
+    #expect(parsed == .appReminder(category: reminder.key.category, appKey: reminder.key.identity.appKey))
+    navigation.apply(.appReminder(category: .metered, appKey: app.identity.key), state: state)
+    #expect(state.selectedTrafficCategory == .metered)
+    #expect(navigation.page == .applications)
+    #expect(navigation.application?.identity.key == app.identity.key)
+    #expect(navigation.highlightedAlertID == nil)
+}

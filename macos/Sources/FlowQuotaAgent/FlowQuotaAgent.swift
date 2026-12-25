@@ -19,7 +19,10 @@ import FlowQuotaStore
             let path = try databasePath(diagnostic: diagnostic)
             try ServiceStorage.prepareDatabase(at: path)
             let store = try QuotaStore(path: path.path)
-            let runtime = AgentRuntime(store: store)
+            let intentStore = diagnostic
+                ? nil
+                : MonitoringIntentStore(fileURL: path.deletingLastPathComponent().appendingPathComponent("monitoring-intent.json"))
+            let runtime = AgentRuntime(store: store, intentStore: intentStore)
             let startup = Task { @MainActor in
                 try Task.checkCancellation()
                 try await runtime.startRetentionMaintenance()
@@ -38,7 +41,7 @@ import FlowQuotaStore
                     let encoder = JSONEncoder()
                     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
                     print(String(decoding: try encoder.encode(reply), as: UTF8.self))
-                    _ = try await runtime.handle(.stopProtection)
+                    await runtime.stopMonitoring()
                     return
                 }
                 guard let app else { throw PlatformError.unavailable("缺少完整应用容器。") }
@@ -48,11 +51,11 @@ import FlowQuotaStore
                     guard Bundle(url: app)?.object(forInfoDictionaryKey: "FlowQuotaDevelopmentBuild") as? Bool == true else {
                         throw PlatformError.unavailable("暂停启动自检只适用于开发构建。")
                     }
-                    _ = try await runtime.handle(.stopProtection)
+                    await runtime.stopMonitoring()
                 } else if UpdateResumeStore().hasPendingInstallation {
-                    _ = try await runtime.handle(.stopProtection)
+                    await runtime.stopMonitoring()
                 } else {
-                    _ = try await runtime.handle(.startMonitoring)
+                    await runtime.applyStartupMonitoringIntent()
                 }
                 let server = try AgentServer(runtime: runtime,
                                             appExecutable: app.appendingPathComponent("Contents/MacOS/FlowQuota"))
@@ -78,7 +81,7 @@ import FlowQuotaStore
                 try await startup.value
             } catch {
                 if !termination.requested {
-                    _ = try await runtime.handle(.stopProtection)
+                    await runtime.stopMonitoring()
                     throw error
                 }
             }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct TrafficAlertHistoryView: View {
     let state: AppState
+    var highlightedAlertID: String? = nil
     @State private var showAll = false
     @State private var loaded: [TrafficAlertEvent] = []
     @State private var loading = false
@@ -35,9 +36,19 @@ struct TrafficAlertHistoryView: View {
                     .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                 }
                 TrafficAlertHistoryTable(events: events, loadDetails: { try await state.loadTrafficAlertDetails($0) },
-                    unavailableReason: state.categorySnapshot?.trafficAlertError)
+                    unavailableReason: state.categorySnapshot?.trafficAlertError,
+                    highlightedAlertID: highlightedAlertID)
             }
         }
+        .onAppear { ensureHighlightedAlertVisible() }
+        .onChange(of: highlightedAlertID) { _, _ in ensureHighlightedAlertVisible() }
+    }
+
+    private func ensureHighlightedAlertVisible() {
+        guard let highlightedAlertID, !highlightedAlertID.isEmpty,
+              state.connected, state.snapshotIsCurrent,
+              !showAll, !events.contains(where: { $0.id == highlightedAlertID }) else { return }
+        loadAll()
     }
 
     private var header: some View {

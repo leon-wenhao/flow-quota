@@ -159,12 +159,15 @@ class GiteeReleaseTests(unittest.TestCase):
     def test_moderated_release_prose_does_not_block_verified_attachments(self):
         mirror = self.mirror()
         mirror.stage()
+        uploads_before = len(self.api.uploads)
         self.api.records[0].update(name="release_1", body="内容可能含有违规信息")
         mirror = self.mirror()
         mirror.stage()
         mirror.activate()
         self.assertFalse(self.api.records[0]["prerelease"])
-        self.assertEqual(self.api.records[0]["body"], "内容可能含有违规信息")
+        self.assertEqual(len(self.api.uploads), uploads_before)
+        self.assertEqual(len(self.api.attachments), 8)
+        self.assertEqual(self.api.records[0]["body"], (self.bundle / "RELEASE-NOTES.md").read_text())
 
     def test_release_source_mismatch_is_not_masked_by_valid_attachments(self):
         self.mirror().stage()

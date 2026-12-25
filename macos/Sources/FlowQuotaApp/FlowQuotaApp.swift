@@ -19,7 +19,9 @@ enum FlowQuotaApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
     private lazy var monitor = AppMonitor(state: state)
-    private let notificationDelegate = ReminderPresentationDelegate()
+    private lazy var notificationDelegate = ReminderPresentationDelegate { [weak self] destination in
+        self?.preferences.openNotification(destination)
+    }
     lazy var preferences = PreferencesWindowController(state: state)
     private var statusItem: StatusItemController?
     private var applicationMenu: ApplicationMenuController?

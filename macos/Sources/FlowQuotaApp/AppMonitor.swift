@@ -22,7 +22,10 @@ import Foundation
         task = Task { @MainActor in
             while !Task.isCancelled {
                 state.updater.checkAutomaticallyIfDue()
-                await state.refresh()
+                // Avoid contending with in-flight service registration or mutation operations.
+                if !state.busy {
+                    await state.refresh()
+                }
                 await state.notifications.refresh()
                 // Read after each request: edits apply to the next wait without cancelling
                 // an in-flight notification submission or starting a second polling loop.

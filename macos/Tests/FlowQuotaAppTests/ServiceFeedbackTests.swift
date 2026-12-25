@@ -1,3 +1,5 @@
+import Foundation
+import FlowQuotaCore
 import Testing
 import UserNotifications
 @testable import FlowQuotaApp
@@ -51,8 +53,48 @@ import UserNotifications
     let state = AppState(client: client, scheduler: FakeReminderScheduler())
     await state.refresh()
     #expect(!state.connected)
+    #expect(!state.hasDismissibleFeedback)
     let presentation = ServiceFeedbackPresentation(state: state)
     #expect(presentation.hasError)
     #expect(presentation.title == "服务连接异常")
     #expect(presentation.detail.contains("test connection failure"))
+}
+
+@MainActor @Test func staleAgentStartupErrorClearsOnlyAfterFreshCollectingSnapshot() async {
+    let client = FakeAgentClient(monitoring: .paused, sampledAt: Date())
+    client.enableFails = true
+    let state = AppState(client: client, scheduler: FakeReminderScheduler())
+    state.enableAgent()
+    await finishOperation(state)
+    #expect(state.errorMessage?.contains("正在启用本地服务失败") == true)
+    #expect(state.hasDismissibleFeedback)
+
+    // Paused, failed, or expired snapshots must keep the startup failure visible.
+    await state.refresh()
+    #expect(state.errorMessage != nil)
+    client.state = AgentSnapshot(generatedAt: Date().addingTimeInterval(-30), network: .hotspot,
+                                 readiness: .notInstalled, applications: [], message: "Expired",
+                                 monitoring: .collecting, sampledAt: Date())
+    await state.refresh()
+    #expect(state.errorMessage != nil)
+
+    // A current snapshot confirming active collection clears the stale startup failure.
+    client.state = AgentSnapshot(generatedAt: Date(), network: .hotspot, readiness: .notInstalled,
+                                 applications: [], message: "Collecting", monitoring: .collecting,
+                                 sampledAt: Date())
+    await state.refresh()
+    #expect(state.errorMessage == nil)
+    #expect(!ServiceFeedbackPresentation(state: state).hasError)
+}
+
+@MainActor @Test func nonStartupErrorsDoNotAutoClearWhenPollingSucceeds() async {
+    let client = FakeAgentClient(monitoring: .collecting, sampledAt: Date())
+    let state = AppState(client: client, scheduler: FakeReminderScheduler())
+    state.reportError("保存规则失败：测试错误")
+    await state.refresh()
+    #expect(state.errorMessage == "保存规则失败：测试错误")
+    #expect(state.hasDismissibleFeedback)
+    state.clearMessages()
+    #expect(state.errorMessage == nil)
+    #expect(!state.hasDismissibleFeedback)
 }

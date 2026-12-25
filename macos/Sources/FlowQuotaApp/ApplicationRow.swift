@@ -30,8 +30,6 @@ struct ApplicationRow: View {
             if ruleUsage >= limit { return "已超额" }
             if Double(ruleUsage) / Double(limit) >= Double(rule.warningPercent) / 100 { return "接近阈值" }
         }
-        if details.isClashOnly { return "Clash" }
-        if details.hasSplit { return "含 Clash" }
         return nil
     }
 
@@ -41,9 +39,6 @@ struct ApplicationRow: View {
             "↑ \(UsageFormatter.bytes(details.uploadedBytes))",
             "↓ \(UsageFormatter.bytes(details.downloadedBytes))"
         ]
-        if details.hasSplit {
-            parts.append("Clash \(UsageFormatter.bytes(details.clashBytes))")
-        }
         if let limit = application.rule?.limitBytes {
             parts.append("阈值 \(UsageFormatter.bytes(limit))")
         }

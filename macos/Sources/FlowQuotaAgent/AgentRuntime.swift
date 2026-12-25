@@ -6,6 +6,7 @@ import FlowQuotaStore
 /// The service owns sampling and storage even while the menu panel is hidden.
 actor AgentRuntime {
     let store: QuotaStore
+    let intentStore: MonitoringIntentStore?
     let network: NetworkObserver
     let observeNetwork: @Sendable () -> NetworkObservation
     var lastPrunedDay: String?
@@ -62,6 +63,7 @@ actor AgentRuntime {
     var clashObservationsCache: [TrafficCategory: (day: String, value: [ClashUsageSource])] = [:]
 
     init(store: QuotaStore,
+         intentStore: MonitoringIntentStore? = nil,
          interfaceReader: any InterfaceCounterReading = SystemInterfaceTrafficCounter(),
          networkObservation: (@Sendable () -> NetworkObservation)? = nil,
          samplingTime: @escaping @Sendable () -> UInt64 = { SamplingClock.nowNanoseconds },
@@ -69,6 +71,7 @@ actor AgentRuntime {
          readLiveNettop: @escaping @Sendable () async throws -> LiveConnectionBatch = { try await NettopConnectionReader.snapshot() },
          readLiveClash: (@Sendable () async throws -> LiveConnectionBatch)? = nil) {
         self.store = store
+        self.intentStore = intentStore
         self.interfaceReader = interfaceReader
         self.samplingTime = samplingTime
         self.mihomoController = mihomoController
@@ -154,6 +157,7 @@ actor AgentRuntime {
             guard !shuttingDown else {
                 throw PlatformError.unavailable("本地服务正在退出，不再启动采集。")
             }
+            try intentStore?.savePaused(false)
             await startMonitoring()
             return .acknowledged
         case .acknowledgeNotification(let key):
@@ -177,7 +181,25 @@ actor AgentRuntime {
             return .acknowledged
         case .stopProtection:
             await stopMonitoring()
+            try intentStore?.savePaused(true)
             return .acknowledged
+        }
+    }
+
+    func applyStartupMonitoringIntent() async {
+        guard let intentStore else {
+            await startMonitoring()
+            return
+        }
+        do {
+            if try intentStore.readPaused() {
+                await stopMonitoring()
+            } else {
+                await startMonitoring()
+            }
+        } catch {
+            await stopMonitoring()
+            monitoringMessage = "无法读取已保存的采集状态，已保持暂停：\(error.localizedDescription)"
         }
     }
 

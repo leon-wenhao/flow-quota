@@ -15,6 +15,8 @@ final class AppState {
     private(set) var refreshing = false
     private(set) var manualRefreshing = false
     private(set) var snapshotExpired = true
+    private enum ErrorOrigin { case general, agentStart }
+
     private(set) var operation: String?
     private(set) var errorMessage: String?
     private(set) var connectionError: String?
@@ -28,6 +30,7 @@ final class AppState {
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var noticeClearTask: Task<Void, Never>?
+    @ObservationIgnored private var errorOrigin: ErrorOrigin = .general
 
     private func scheduleNoticeClear() {
         noticeClearTask?.cancel()
@@ -47,6 +50,7 @@ final class AppState {
     }
 
     var busy: Bool { operation != nil || updater.installing || updater.recovering }
+    var hasDismissibleFeedback: Bool { errorMessage != nil || notice != nil }
     var currentVersionText: String { updater.currentVersion }
     var canConfigureNetwork: Bool { connected && snapshotIsCurrent && !busy && !quitRequested }
     var canEdit: Bool { categorySnapshot?.applicationError == nil && canConfigureNetwork && (selectedTrafficCategory == .metered || categorySnapshot != nil) }
@@ -132,6 +136,11 @@ final class AppState {
             scheduleExpiry(for: next.generatedAt)
             connected = true
             connectionError = nil
+            // Clear a stale startup/enable failure once live polling confirms active collection.
+            if errorOrigin == .agentStart, snapshotIsCurrent, next.monitoring == .collecting, !busy, !quitRequested {
+                errorOrigin = .general
+                errorMessage = nil
+            }
             if snapshotIsCurrent && !quitRequested { await deliverTrafficAlerts(next) }
             if snapshotIsCurrent && next.monitoring == .collecting && !quitRequested {
                 await reminderDelivery.deliver(next.notifications) { [weak self] notification in
@@ -160,7 +169,7 @@ final class AppState {
     }
 
     func enableAgent() {
-        perform("正在启用本地服务") { state in
+        perform("正在启用本地服务", errorClearsWhenCollecting: true) { state in
             try await state.client.enableAgent()
             state.notice = "服务已启用并请求恢复采集；实际采样状态以最新快照为准。"
             await state.refresh()
@@ -168,7 +177,7 @@ final class AppState {
     }
 
     func repairDevelopmentAgent() {
-        perform("正在修复开发服务") { state in
+        perform("正在修复开发服务", errorClearsWhenCollecting: true) { state in
             try await state.client.repairDevelopmentAgent()
             state.notice = "开发服务已重新注册；连接结果以最新服务状态为准。"
             await state.refresh()
@@ -182,7 +191,7 @@ final class AppState {
         guard let current = rows.first(where: { $0.identity.key == appKey }),
               (current.rule?.version ?? 0) < Int64.max,
               rule.version == (current.rule?.version ?? 0) + 1 else {
-            errorMessage = "规则版本已变化。请返回列表重新打开编辑页。"
+            setError("规则版本已变化。请返回列表重新打开编辑页。")
             return
         }
         perform("正在保存规则") { state in
@@ -203,16 +212,20 @@ final class AppState {
     }
 
     func reportNotice(_ message: String) { notice = message }
-    func reportError(_ message: String) { errorMessage = message }
+    func reportError(_ message: String) { setError(message) }
 
-    func clearMessages() { errorMessage = nil; notice = nil }
+    func clearMessages() {
+        errorOrigin = .general
+        errorMessage = nil
+        notice = nil
+    }
 
     func requestQuit() { NSApplication.shared.terminate(nil) }
 
     /// Also used by Cmd-Q and system termination, preventing a bypass of the stop acknowledgment.
     func stopForTermination(reply: @escaping @MainActor (Bool) -> Void) {
         guard !busy else {
-            errorMessage = "操作尚未结束。请等待服务确认后再退出。"
+            setError("操作尚未结束。请等待服务确认后再退出。")
             reply(false)
             return
         }
@@ -225,13 +238,14 @@ final class AppState {
                 reply(true)
             } catch {
                 state.quitRequested = false
-                state.errorMessage = "停止采集失败：\(error.localizedDescription)"
+                state.setError("停止采集失败：\(error.localizedDescription)")
                 reply(false)
             }
         }
     }
 
-    func perform(_ name: String, body: @escaping @MainActor (AppState) async throws -> Void) {
+    func perform(_ name: String, errorClearsWhenCollecting: Bool = false,
+                 body: @escaping @MainActor (AppState) async throws -> Void) {
         guard !busy else { return }
         clearMessages()
         operation = name
@@ -239,8 +253,16 @@ final class AppState {
             guard let self else { return }
             defer { self.operation = nil; self.actionTask = nil }
             do { try await body(self) }
-            catch { self.errorMessage = "\(name)失败：\(error.localizedDescription)" }
+            catch {
+                self.setError("\(name)失败：\(error.localizedDescription)",
+                              origin: errorClearsWhenCollecting ? .agentStart : .general)
+            }
         }
+    }
+
+    private func setError(_ message: String, origin: ErrorOrigin = .general) {
+        errorOrigin = origin
+        errorMessage = message
     }
 
     // Expire stale menu-bar values independently of background polling failures.
