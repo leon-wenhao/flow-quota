@@ -1,0 +1,4 @@
+interface:
+  display_name: "Flow Quota 质量检查"
+  short_description: "审查本项目的 Swift 和发布脚本改动，核对测试、覆盖率与质量门禁"
+  default_prompt: "使用 $flow-quota-quality 检查当前改动，并说明失败原因及未验证范围。"

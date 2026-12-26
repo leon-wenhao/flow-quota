@@ -50,7 +50,7 @@ struct SettingsView: View {
             FlowQuotaStepper(title: "用量刷新间隔", suffix: "秒", value: Binding(
                 get: { displayedRefreshSeconds },
                 set: { usageRefreshSeconds = $0 }
-            ), range: UsageRefreshPreference.allowedSeconds.first!...UsageRefreshPreference.allowedSeconds.last!,
+            ), range: UsageRefreshPreference.allowedSeconds,
             layout: .inline)
             .accessibilityLabel("用量刷新间隔")
         }

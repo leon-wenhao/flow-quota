@@ -4,6 +4,9 @@ import Foundation
 /// count; partial left-edge buckets are discarded rather than guessed/prorated.
 /// At most 450 buckets and 128 distinct sources, independent of frame input size.
 public struct TrafficAlertWindow: Sendable {
+    /// All alert evidence uses the same maximum gap on the monotonic clock.
+    static let maximumGapNanoseconds: UInt64 = 8_000_000_000
+
     private struct Bucket: Sendable {
         let start: UInt64
         var bytes: [String: Int64]
@@ -29,9 +32,8 @@ public struct TrafficAlertWindow: Sendable {
         // Check baseline frames as well: continuous over-capacity input must never
         // alternate between a failure and an apparently healthy empty baseline.
         guard bytes.count <= 128 else { reset(); throw TrafficAlertError.sourceLimit }
-        let old = previous
-        if !continuous || self.scope != scope || old == nil || uptime <= old!
-            || uptime - old! > 8_000_000_000 {
+        guard continuous, self.scope == scope, let old = previous,
+              uptime > old, uptime - old <= Self.maximumGapNanoseconds else {
             reset(); self.scope = scope; previous = uptime; return [:]
         }
         previous = uptime
@@ -47,7 +49,7 @@ public struct TrafficAlertWindow: Sendable {
         let sources = Set(buckets.flatMap { $0.bytes.keys }).union(current.keys)
         guard sources.count <= 128 else { reset(); throw TrafficAlertError.sourceLimit }
         guard buckets.count < 450 else { reset(); throw TrafficAlertError.bucketLimit }
-        buckets.append(Bucket(start: old!, bytes: current))
+        buckets.append(Bucket(start: old, bytes: current))
         var totals: [String: WindowUsage] = [:]
         for bucket in buckets {
             for (key, value) in bucket.bytes {

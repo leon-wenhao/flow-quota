@@ -1,0 +1,8 @@
+[
+  "macos/Sources/FlowQuotaApp/AboutView.swift:NeverForceUnwrap:c7156d718305f6b8",
+  "macos/Sources/FlowQuotaApp/GiteeUpdateFeed.swift:NeverForceUnwrap:95f7db6459f03de3",
+  "macos/Sources/FlowQuotaCore/TrafficAlertPolicy.swift:NeverUseForceTry:ea70988f255d0e9d",
+  "macos/Sources/FlowQuotaCore/TrafficAlertPolicy.swift:NeverUseForceTry:ed3009e052ee19b0",
+  "macos/Sources/FlowQuotaPlatform/MihomoControllerClient.swift:NeverForceUnwrap:777faff17d1f7022",
+  "macos/Sources/FlowQuotaStore/TrafficCategorySchema.swift:NeverForceUnwrap:aea4163c78cd97e1"
+]

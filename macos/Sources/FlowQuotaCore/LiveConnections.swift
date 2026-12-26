@@ -38,15 +38,15 @@ public struct LiveConnection: Codable, Sendable, Equatable, Identifiable {
 
     public func validate() throws {
         guard Self.valid(id, maximum: 64), Self.valid(processName, maximum: 256),
-              pid == nil || pid! > 0,
+              pid.map({ $0 > 0 }) ?? true,
               Self.optionalValid(processPath, maximum: 512), Self.optionalValid(connection, maximum: 256),
               Self.optionalValid(destination, maximum: 128), Self.optionalValid(host, maximum: 253),
               Self.optionalValid(sniffHost, maximum: 253), Self.optionalValid(network, maximum: 16), uploadedBytes >= 0, downloadedBytes >= 0,
               !uploadedBytes.addingReportingOverflow(downloadedBytes).overflow else { throw LiveConnectionError.invalid }
     }
 
-    private static func optionalValid(_ value: String?, maximum: Int) -> Bool {
-        value == nil || valid(value!, maximum: maximum)
+    fileprivate static func optionalValid(_ value: String?, maximum: Int) -> Bool {
+        value.map { valid($0, maximum: maximum) } ?? true
     }
 
     public static func valid(_ value: String, maximum: Int) -> Bool {
@@ -72,7 +72,7 @@ public struct LiveConnectionBatch: Codable, Sendable, Equatable, Identifiable {
 
     public func validate() throws {
         guard rows.count <= Self.maximumRows, Set(rows.map(\.id)).count == rows.count,
-              error == nil || LiveConnection.valid(error!, maximum: 1024) else { throw LiveConnectionError.invalid }
+              LiveConnection.optionalValid(error, maximum: 1024) else { throw LiveConnectionError.invalid }
         for row in rows { try row.validate() }
     }
 }

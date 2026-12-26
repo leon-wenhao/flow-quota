@@ -67,6 +67,19 @@ for cache in sparkle-tools swiftpm; do
         ln -s "$ORIGINAL_ROOT/.artifacts/$cache" "$ROOT/.artifacts/$cache"
     fi
 done
+# Test the immutable candidate before contacting either publisher or signing a DMG.
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+gate_status=0
+/usr/bin/python3 "$ROOT/scripts/quality.py" release || gate_status=$?
+report="$ORIGINAL_ROOT/.artifacts/quality/release-$SOURCE_COMMIT"
+mkdir -p "$report"
+for file in release.json python.log swift.log; do
+    if [[ -f "$ROOT/.artifacts/quality/$file" ]]; then
+        cp "$ROOT/.artifacts/quality/$file" "$report/"
+    fi
+done
+echo "Release checks: $report"
+if ((gate_status)); then exit "$gate_status"; fi
 if $PUBLISH; then
     command -v gh >/dev/null || { echo "Install gh and authenticate first." >&2; exit 1; }
     gh auth status --hostname github.com >/dev/null

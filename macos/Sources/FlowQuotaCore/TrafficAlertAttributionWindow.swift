@@ -36,8 +36,8 @@ public struct TrafficAlertAttributionWindow: Sendable {
             }
             guard current.count <= 128 else { throw TrafficAlertError.sourceLimit }
             guard (60...900).contains(windowSeconds) else { throw TrafficAlertError.invalidPolicy }
-            let old = previous
-            if !continuous || self.scope != scope || old == nil || uptime <= old! || uptime - old! > 8_000_000_000 {
+            guard continuous, self.scope == scope, let old = previous,
+                  uptime > old, uptime - old <= TrafficAlertWindow.maximumGapNanoseconds else {
                 reset()
                 self.scope = scope
                 previous = uptime
@@ -56,7 +56,7 @@ public struct TrafficAlertAttributionWindow: Sendable {
             let sources = Set(buckets.flatMap { $0.items.keys }).union(current.keys)
             guard sources.count <= 128 else { throw TrafficAlertError.sourceLimit }
             guard buckets.count < 450 else { throw TrafficAlertError.bucketLimit }
-            buckets.append(Bucket(start: old!, end: uptime, observedAt: observedAt, items: current))
+            buckets.append(Bucket(start: old, end: uptime, observedAt: observedAt, items: current))
             previous = uptime
         } catch {
             reset()
@@ -71,7 +71,7 @@ public struct TrafficAlertAttributionWindow: Sendable {
                          sourceKey: String? = nil) -> TrafficAlertApplications {
         guard self.scope == scope else { return .unavailable(problem) }
         let contained = buckets.filter { $0.start >= start && $0.end <= end }
-        guard let last = contained.last, end - last.end <= 8_000_000_000 else {
+        guard let last = contained.last, end - last.end <= TrafficAlertWindow.maximumGapNanoseconds else {
             return .unavailable("预警时段内尚无完整的应用观测区间。")
         }
         do {

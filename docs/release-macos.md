@@ -24,12 +24,12 @@ security add-generic-password -a flow-quota -s flow-quota-gitee -w
 
 ## 正式发布
 
-每次同时递增三段版本号和内部构建号。本次配置为 0.1.13 / 34；发布前核对两端最新版本，不能复用已发布版本。
+以 `macos/Configuration/version.env` 为准。发布前核对两端已发布版本，为下列变量指定同时递增的三段版本号和内部构建号，并准备对应的发布说明。先按[质量检查说明](quality.md)验证改动。正式脚本会再从冻结提交运行 `release` 检查，失败即停止，结果保存在 `.artifacts/quality/release-提交号/`。
 
 ```bash
-./scripts/set-version.sh 0.1.13 34
+./scripts/set-version.sh "${NEXT_VERSION:?请指定版本号}" "${NEXT_BUILD:?请指定构建号}"
 git add <已审查的本次文件>
-git commit -m "release: prepare 0.1.13"
+git commit -m "release: prepare $NEXT_VERSION"
 python3 scripts/push_sources.py
 ./scripts/release-macos.sh --publish --activate-manifest
 ```
@@ -55,7 +55,7 @@ python3 scripts/push_sources.py
 
 ```bash
 python3 scripts/publish_dual.py \
-  --bundle .artifacts/releases/FlowQuota-0.1.13-build-34 \
+  --bundle "${BUNDLE_PATH:?请指定已审计的原发布目录}" \
   --activate-manifest
 ```
 

@@ -16,10 +16,14 @@ func malformedChunkedResponsesThrow(body: String) {
 
 @Test func disconnectedUnixSocketThrowsWithoutSIGPIPE() throws {
     var pair: [Int32] = [-1, -1]
-    #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
-    defer { close(pair[0]) }
+    try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+    defer {
+        close(pair[0])
+        close(pair[1])
+    }
     try MihomoUnixSocketTransport.suppressBrokenPipe(pair[0])
-    close(pair[1])
+    // Explicit shutdown also disables peer I/O if a parallel child still holds a duplicate.
+    try #require(shutdown(pair[1], SHUT_RDWR) == 0)
     #expect(throws: (any Error).self) {
         try MihomoUnixSocketTransport(path: "unused").sendAll(Data("offline".utf8), fd: pair[0],
             deadline: SamplingClock.nowNanoseconds + 1_000_000_000)

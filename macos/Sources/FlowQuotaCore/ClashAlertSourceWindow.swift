@@ -20,7 +20,7 @@ public struct ClashAlertSourceWindow: Sendable {
     public mutating func consume(_ sources: [ClashUsageSource], start: UInt64?, end: UInt64,
                                  scope: String, windowSeconds: Int) throws {
         guard (60...900).contains(windowSeconds) else { reset(); throw TrafficAlertError.invalidPolicy }
-        guard let start, start < end, end - start <= 8_000_000_000 else { reset(); return }
+        guard let start, start < end, end - start <= TrafficAlertWindow.maximumGapNanoseconds else { reset(); return }
         if let existingScope = self.scope, existingScope != scope {
             reset()
             self.scope = scope

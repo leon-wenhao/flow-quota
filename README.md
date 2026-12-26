@@ -30,7 +30,7 @@ macOS 原生菜单栏工具：分别观测热点／高成本与普通网络接�
 
 ## 本地构建与运行
 
-要求完整 Xcode。开发环境：Xcode 27.2 / Swift 6.4.2 / macOS SDK 27.2，最低目标 macOS 14。使用系统 SQLite；手动更新依赖锁定 Sparkle 2.10.1。
+要求完整 Xcode，最低目标 macOS 14。使用系统 SQLite，更新依赖锁定 Sparkle 2.10.1。开发工具版本、回归测试和本地 Git 钩子见[质量检查说明](docs/quality.md)。可用 `./scripts/quality.py quick` 做只读预检，`./scripts/quality.py full` 运行完整回归。
 
 ```sh
 ./scripts/test-macos.sh

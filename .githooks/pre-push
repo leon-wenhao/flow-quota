@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 scripts/quality_hooks.py pre-push

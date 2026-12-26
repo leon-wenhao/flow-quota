@@ -29,6 +29,11 @@ class ImmutableReleaseSourceTests(unittest.TestCase):
             (root / "source.txt").write_text("reviewed source\n")
             (root / ".gitignore").write_text(".artifacts/\n")
             (root / "docs/releases/1.2.3.md").write_text("# 1.2.3\n")
+            (root / "scripts/quality.py").write_text(
+                "import os, pathlib, sys\n"
+                "assert sys.argv[1:] == ['release']\n"
+                "assert pathlib.Path(__file__).resolve().parents[1] != pathlib.Path(os.environ['FQ_RELEASE_FIXTURE_ORIGINAL'])\n"
+                "sys.exit(int(os.environ.get('FIXTURE_REJECT', '0')))\n")
             tools = root / "scripts/sparkle-tools.sh"
             tools.write_text("#!/bin/bash\nexit 0\n")
             tools.chmod(0o755)
@@ -64,6 +69,12 @@ pathlib.Path(options["--output"], "capture.json").write_text(json.dumps(options)
             git("commit", "-qm", "Reviewed fixture")
             commit = git("rev-parse", "HEAD")
             output = Path(folder) / "bundle"
+            rejected = subprocess.run(["bash", str(root / "scripts/release-macos.sh"), "--output-dir", str(output)],
+                cwd=root / "scripts",
+                env={**os.environ, "FQ_RELEASE_FIXTURE_ORIGINAL": str(root), "FIXTURE_REJECT": "7"},
+                capture_output=True, text=True, timeout=30)
+            self.assertEqual(rejected.returncode, 7, rejected.stderr)
+            self.assertFalse(output.exists())
             result = subprocess.run(["bash", str(root / "scripts/release-macos.sh"), "--output-dir", str(output)],
                 env={**os.environ, "FQ_RELEASE_FIXTURE_ORIGINAL": str(root)}, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)

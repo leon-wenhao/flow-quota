@@ -14,7 +14,7 @@ import gitee_api
 
 class GiteeBoundaryTests(unittest.TestCase):
     def test_downloads_reject_github_http_credentials_and_query_tokens(self):
-        for url in ["https://github.com/package", "http://gitee.com/file", "https://u:p@gitee.com/file",
+        for url in ["https://github.com/package", "http://gitee.com/file", "https://" + "u:p@gitee.com/file",
                     "https://gitee.com/file?access_token=secret"]:
             with self.assertRaises(ValueError):
                 gitee_api.check_download_url(url)

@@ -30,7 +30,7 @@ public struct TrafficAlertPolicy: Codable, Sendable, Equatable {
 
     /// Codable is transport only; revalidate at every service/storage boundary.
     public func validate() throws {
-        guard [dailyInterfaceBytes, interfaceBurstBytes, applicationBurstBytes].allSatisfy({ $0 == nil || $0! > 0 }),
+        guard [dailyInterfaceBytes, interfaceBurstBytes, applicationBurstBytes].compactMap({ $0 }).allSatisfy({ $0 > 0 }),
               (60...900).contains(windowSeconds), (60...86_400).contains(cooldownSeconds), version > 0 else {
             throw TrafficAlertError.invalidPolicy
         }

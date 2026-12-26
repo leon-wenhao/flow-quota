@@ -119,3 +119,25 @@ private func feed(_ window: inout TrafficAlertAttributionWindow, _ time: UInt64,
     let encoded = try JSONEncoder().encode(AgentReply.snapshot(snapshot))
     #expect(encoded.count < AgentEndpoint.maximumMessageBytes / 2)
 }
+
+@Test func alertWindowsAgreeAtExactGapAndOneNanosecondBeyond() throws {
+    for gap: UInt64 in [8_000_000_000, 8_000_000_001] {
+        var meter = TrafficAlertWindow()
+        var attribution = TrafficAlertAttributionWindow()
+        var clash = ClashAlertSourceWindow()
+        let scope = "fixture"
+        for tick in [second, second + gap] {
+            _ = try meter.consume(["application": 30], uptime: tick, scope: scope,
+                                  windowSeconds: 180, continuous: true)
+            try attribution.consume([app()], uptime: tick, observedAt: Date(timeIntervalSince1970: 1000),
+                                    scope: scope, windowSeconds: 180, continuous: true)
+        }
+        let source = ClashUsageSource(id: "example", name: "Example", uploadedBytes: 10, downloadedBytes: 20)
+        try clash.consume([source], start: second, end: second + gap, scope: scope, windowSeconds: 180)
+        let accepted = gap == 8_000_000_000
+        #expect(meter.isCollecting == accepted)
+        let evidence = attribution.snapshot(since: second, through: second + gap, scope: scope)
+        #expect(evidence.items.first?.totalBytes == (accepted ? 30 : nil))
+        #expect(clash.sources(since: second, through: second + gap, scope: scope).count == (accepted ? 1 : 0))
+    }
+}

@@ -1,0 +1,39 @@
+name: Flow Quota quality
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check candidate on macOS
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          xcodebuild -version
+          xcrun swift --version
+          base="${PR_BASE:-$PREVIOUS}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            base=HEAD
+          fi
+          scripts/quality.py full --base "$base"
+      - name: Show test results
+        if: always()
+        run: |
+          if [[ -f .artifacts/quality/full.json ]]; then
+            cat .artifacts/quality/full.json
+          fi

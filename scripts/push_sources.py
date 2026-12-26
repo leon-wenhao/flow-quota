@@ -13,7 +13,9 @@ GITEE = "git@gitee.com:Leon-wh/flow-quota.git"
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True, timeout=60).strip()
+    # Local pre-push can include a clean Swift build and the complete test suite.
+    timeout = 1200 if args[0] == "push" else 60
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True, timeout=timeout).strip()
 
 
 def gitee_refs(*refs):

@@ -45,7 +45,8 @@ import ServiceManagement
                 for event in history { try event.validate() }
                 guard let categories = second.trafficCategories,
                       categories.count == TrafficCategory.allCases.count,
-                      Set(categories.map(\.category)) == Set(TrafficCategory.allCases) else {
+                      Set(categories.map(\.category)) == Set(TrafficCategory.allCases),
+                      let ordinary = categories.first(where: { $0.category == .ordinary })?.trafficAlertPolicy else {
                     throw PlatformError.unavailable("服务尚未提供完整的两类网络账本。")
                 }
                 for data in categories {
@@ -67,7 +68,6 @@ import ServiceManagement
                         throw PlatformError.malformedReply
                     }
                 }
-                let ordinary = categories.first { $0.category == .ordinary }!.trafficAlertPolicy
                 // Only status metadata; never dump application paths, usage or rules.
                 let result = Result(bundlePath: Bundle.main.bundlePath,
                     serviceStatus: SMAppService.agent(plistName: AgentEndpoint.launchAgentPlist).status.rawValue,

@@ -23,7 +23,7 @@ public struct QuotaRule: Codable, Equatable, Sendable {
     public let version: Int64
 
     public init(limitBytes: Int64?, warningPercent: Int = 80, version: Int64 = 1) throws {
-        guard limitBytes == nil || limitBytes! > 0 else { throw RuleError.invalidLimit }
+        if let limitBytes, limitBytes <= 0 { throw RuleError.invalidLimit }
         guard (1...99).contains(warningPercent) else { throw RuleError.invalidWarningPercent }
         guard version > 0 else { throw RuleError.invalidVersion }
         self.limitBytes = limitBytes
