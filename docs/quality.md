@@ -53,6 +53,8 @@
 
 ### 技术债、维护与回退
 
+首次 GitHub Actions 检查使用 Xcode 26.6、Swift 6.3.3。运行器上的 `/usr/local/bin/python3.13` 是符号链接，版本后缀测试改用独立的合成路径。并发运行时，设置 0.3 秒的模拟超时用例耗时 6.84 秒，另有连接读取等待超时和两秒冷却已过的失败。GitHub Actions 显式传入 `--no-parallel` 隔离测试间的调度干扰，保留原有用例、时间断言和覆盖率要求，测试内部的并发操作不变。本机按该参数复核 667 项通过，生产行覆盖率 79.65%。本地常规检查继续保留原有并发方式。
+
 - swift-format 只阻断新增的 NeverForceUnwrap 和 NeverUseForceTry。历史 6 处按文件、规则、语句摘要及次数限制，见 scripts/quality_checks/lint-baseline.json。涉及固定网址、常量策略、非空发送缓冲区及旧迁移模板，修改相关代码时复验并移除已消除的条目。其他格式规则无批量改写。
 - 本轮 196 个生产 Swift 文件中，AppUpdater、StatusItemController、ReconciledTrafficBreakdown 超过 300 行。分支提示优先复核 AgentRuntime、MihomoProxyAccumulator、DevelopmentServiceCheck。重复和单次引用仅作文本线索，尤其留意平台回调、动态入口和旧迁移，禁止据此删除代码。凭据扫描只覆盖常见私钥、令牌、带密码网址及私有产物，不替代历史审计或漏洞公告核查。
 - 每次发布前维护者复跑反例、审查 [Sparkle 公告](https://github.com/sparkle-project/Sparkle/security/advisories)、核对签名、MIT 类许可文件与官方来源。本轮核对了锁定的 2.10.1、依赖提交和官方安全公告，以下两项需跟踪。每月按 runs.jsonl 复盘失败、误报及性能漂移，按季度在独立副本对照 Xcode、SDK、SwiftPM 和 CI 镜像。不自动升级。升级需复核 Package.swift、Package.resolved、二进制清单、许可证和版本相关代码，重跑本地及双架构验证。失败则放弃临时副本，恢复已审查的工具链和锁文件。保留用户修改，不生成流量备份，不回退已激活的发布版本。

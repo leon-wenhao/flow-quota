@@ -94,7 +94,9 @@ private final class BirthSequence: @unchecked Sendable {
 }
 
 @Test func executableVersionSuffixIsPartOfDisplayName() throws {
-    let value = try #require(resolver(path: "/usr/local/bin/python3.13").resolve(sampleCounter, capturedAt: sampleDate))
+    // An installed python3.13 may be a symlink to a different executable on the runner.
+    let path = "/FlowQuotaFixtures/bin/python3.13"
+    let value = try #require(resolver(path: path).resolve(sampleCounter, capturedAt: sampleDate))
     #expect(value.identity.name == "python3.13")
-    #expect(value.identity.key == "exec:/usr/local/bin/python3.13")
+    #expect(value.identity.key == "exec:" + path)
 }

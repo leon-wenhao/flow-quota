@@ -47,6 +47,9 @@ def python_tests():
 
 def swift_tests(filters):
     args = ["--filter", filters] if filters else ["--enable-code-coverage"]
+    # The hosted runner can starve timer and cancellation tests when all suites share one process.
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        args.append("--no-parallel")
     log = run("swift", [*SWIFT, *args])
     swift = sum(map(int, re.findall(r"Test run with (\d+) tests? .*?passed", log)))
     xctest = sum(map(int, re.findall(r"Test Suite 'All tests' passed.*\n\s*Executed (\d+)", log)))
