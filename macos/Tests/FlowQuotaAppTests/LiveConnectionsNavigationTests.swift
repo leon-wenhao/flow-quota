@@ -73,7 +73,7 @@ extension StatusItemControllerTests {
             try navigationClick(NSPoint(x: sheet.frame.width - 45, y: 34), view: try #require(sheet.contentView))
             await navigationSettle(host)
             #expect(!preferences.navigation.showsLiveConnections)
-            #expect(preferencesWindow.attachedSheet == nil)
+            try await expectSheetDismissed(from: preferencesWindow)
         case .closePreferences:
             preferencesWindow.close()
             await navigationSettle(host)
@@ -117,7 +117,7 @@ extension StatusItemControllerTests {
         }
         await navigationSettle(host)
         #expect(!preferences.navigation.showsLiveConnections)
-        #expect(parent.attachedSheet == nil)
+        try await expectSheetDismissed(from: parent)
         #expect(client.cancelledLiveConnectionRequests.contains(id))
         preferences.showLiveConnections()
         await navigationSettle(host)
@@ -127,8 +127,17 @@ extension StatusItemControllerTests {
         #expect(client.liveConnectionRequests.count == 2)
         preferences.show(.general)
         await navigationSettle(host)
-        #expect(parent.attachedSheet == nil)
+        try await expectSheetDismissed(from: parent)
         #expect(client.stoppedCount == 0)
+    }
+
+    private func expectSheetDismissed(from window: NSWindow, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        // AppKit can finish detaching the sheet after SwiftUI clears the presentation binding.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while window.attachedSheet != nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(window.attachedSheet == nil, sourceLocation: sourceLocation)
     }
 
     private func navigationSettle(_ view: NSView) async {
