@@ -20,7 +20,7 @@ GitHub 使用 `gh` 已登录的发布权限；Gitee Release API 与 SSH 是不�
 security add-generic-password -a flow-quota -s flow-quota-gitee -w
 ```
 
-不要将令牌发送到聊天、写入源码或版本附件。发布脚本在任何远端变更前检查两端 API 凭据及公开仓库；实际写入权限由各平台在发布操作时确认，拒绝后记录部分状态并停止。Sparkle 私钥继续使用原有钥匙串账户 `local.flowquota.app`。
+不要将令牌发送到聊天、写入源码或版本附件。发布脚本在写入每个平台前单独检查该端凭据和公开仓库。任一端拒绝写入时记录失败，另一端仍独立执行。Sparkle 私钥继续使用原有钥匙串账户 `local.flowquota.app`。
 
 ## 正式发布
 
@@ -36,14 +36,13 @@ python3 scripts/push_sources.py
 
 不发布，仅本地构建：`./scripts/release-macos.sh`。默认输出为 `.artifacts/releases/FlowQuota-版本-build-构建号/`，不能覆盖已有目录。正式发布从干净工作区执行，脚本不替用户提交改动。
 
-发布流程串行执行，不同时启动多个版本：
+每次只运行一个版本。两个平台依次执行，各自决定能否激活。
 
-1. 验证两端公开仓库与可用 API 凭据；构建两个架构的 DMG，并检查版本、架构、最低系统版本、签名和内容白名单。
-2. 验证 bundle 和 sourceCommit，在两端推送同一 main 与精确指向源码的 `v版本` tag。已有 tag 不同则停止。
-3. GitHub 先建 draft，按八文件白名单上传，核对服务器大小和 SHA-256 后发布，但不设为 latest。
-4. Gitee 先建 prerelease，上传同一 DMG 与公共说明／清单。根据实际附件 URL 生成 Gitee 专用架构 appcast：沿用原包 Ed25519 签名，独立签署 feed。白名单仍为两个 DMG、两个 appcast、SHA256SUMS、update-manifest.json、release-manifest.json、RELEASE-NOTES.md。
-5. 不带令牌读取 Gitee 版本及附件，流式计算实际附件 SHA-256，与本地逐项比对，并检查 DMG 下载文件名能被 Sparkle 识别。不能只依赖名称／大小；拒绝 GitHub 下载地址和不受支持的重定向。此为正式发布审计，遵守不在热点下做实验性下载的限制；0.1.12 已执行实际附件匿名回读；本轮新发布流程使用离线模拟验证，0.1.13 固定清单已通过真实匿名回读。
-6. `--activate-manifest` 先检查 GitHub 与 Gitee 的版本／构建号单调递增，再将 Gitee 置为正式版，再通过 `gitee_feeds.py` 将两个已签名 appcast 一次非强制推送到 `codex/update-feeds` 分支，匿名回读完全一致后，最后将 GitHub 设为 latest。客户端直接读取固定清单，不依赖 Release 正文或 ready 标记。
+1. 从冻结提交构建两个架构的 DMG，验证版本、最低系统版本、架构、签名、附件白名单、构建提交与本地 tag。共享检查失败时两端都停止。
+2. 每端单独检查凭据与公开仓库，原子推送 main 和同一源码 tag，并核对远端提交。某端失败时，保留该端错误并继续处理另一端。
+3. GitHub 在草稿中核对八项附件的大小及 SHA-256，发布为非 latest 正式版。指定 `--activate-manifest` 时，核对原 latest 版本及构建号后切换。重新读取 Release ID、tag、两个架构的公开 appcast 和 update-manifest.json，确认与本地一致。重试同一 latest 时只核验，不重复切换。
+4. Gitee 以预览版上传相同 DMG、SHA256SUMS、update-manifest.json、release-manifest.json 和 RELEASE-NOTES.md。基于实际 Gitee 下载地址分别签署两份 appcast，沿用原包签名。匿名核对八项附件大小、SHA-256、下载文件名及重定向目标。
+5. 指定 `--activate-manifest` 时，Gitee 单独预检版本和构建号，转为正式版后非强制推送两种架构的当前与版本清单。四份文件匿名回读一致才确认该端激活。Gitee 异常不撤销 GitHub latest，GitHub 异常也不阻止 Gitee 激活。
 
 客户端不查询 Gitee Release 列表或 `/releases/latest`。固定分支只发布签名 XML：`updates/appcast-{arm64,x86_64}.xml` 为当前入口，`updates/versions/v版本/` 保留不可变清单。版本号和构建号必须同时递增；相同版本只允许字节完全一致的重试。非强制推送拒绝并发冲突，不修改 main、源码 tag 或当前工作区。两端不是原子事务；不回滚、不覆写已发布包，按记录继续即可。
 
@@ -61,7 +60,7 @@ python3 scripts/publish_dual.py \
 
 仅上传待审查附件时省略 `--activate-manifest`。`publish_macos.py` 的命令行入口也转入双端发布，避免旧命令意外只发布 GitHub；其内部 GitHub 适配函数供双端脚本调用。
 
-同级 `-publication.json` 记录当前执行已确认的同步、发布、核验和激活步骤，不含凭据。它是排障记录，重试仍读取远端真实状态，不信任记录代替验证。草稿／预览版只补传缺失项；已有附件必须摘要一致，正式版缺附件或内容不同直接报错，不能原地补包。若 PATCH 成功但响应丢失，下次通过公开列表核对恢复；记录分别区分 `giteeFormal`（Release 已正式发布）、`giteeActivated`（清单已推送且匿名回读通过）及 `githubActivated`。若推送后匿名回读失败，固定文件可能已经生效，GitHub latest 保持原状；使用同一 bundle 重试回读，不另建版本。若 GitHub latest 激活失败，保留已完成的 Gitee 激活并重试。
+同级 `-publication.json` 记录本次已核验的状态。查看 `githubSourceSynced`、`giteeSourceSynced`、`githubPublished`、`giteeVerified`、`giteeFormal`、`githubActivated` 和 `giteeActivated`。`sourceSynced` 表示两端源码均已同步。任一端失败时命令非零退出，`failures` 分别给出阶段与异常类型，不存凭据。回读失败时入口可能已经切换，不能据此断定线上状态。使用同一 bundle 重试时重新检查两端真实状态，草稿或预览版只补传缺失项，正式版禁止补包或替换。
 
 ## 安装与构建限制
 

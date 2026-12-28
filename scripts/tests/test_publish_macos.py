@@ -159,15 +159,30 @@ class PublisherTests(unittest.TestCase):
         for latest in (None, {"tag_name": TAG}, {"tag_name": "v1.2.2", "assets": [
                 {"name": "update-manifest.json", "id": 10}]}):
             self.run.reset_mock()
-            self.api.side_effect = [self.remote_assets(), latest]
-            self.real_activate(self.bundle, REPO, TAG)
-            self.assertEqual(self.commands(), [("gh", "release", "edit", TAG, "--repo", REPO, "--latest")])
+            self.api.side_effect = [self.remote_assets(), latest, {"tag_name": TAG, "id": 42}]
+            with mock.patch.object(subprocess, "check_output",
+                    side_effect=lambda command, **kw: (self.bundle / command[-1].split("/")[-1]).read_bytes()) as read:
+                self.real_activate(self.bundle, REPO, TAG)
+                self.assertEqual(read.call_count, 3)
+            expected = [] if latest and latest["tag_name"] == TAG else [
+                ("gh", "release", "edit", TAG, "--repo", REPO, "--latest")]
+            self.assertEqual(self.commands(), expected)
         for tag in ("v1.2.4", "v1.2.3-build.8", "unsupported"):
             self.run.reset_mock()
             self.api.side_effect = [self.remote_assets(), {"tag_name": tag}]
             with self.assertRaises(ValueError):
                 self.real_activate(self.bundle, REPO, TAG)
             self.assertEqual(self.commands(), [])
+
+    def test_same_tag_still_requires_matching_release_and_public_bytes(self):
+        self.release.return_value = {"id": 42, "draft": False}
+        for release_id in (41, 42):
+            self.api.side_effect = [self.remote_assets(), {"tag_name": TAG}, {"tag_name": TAG, "id": release_id}]
+            with mock.patch.object(subprocess, "check_output", return_value=b"old feed") as read:
+                with self.assertRaisesRegex(ValueError, "readback"):
+                    self.real_activate(self.bundle, REPO, TAG)
+                self.assertEqual(read.call_count, int(release_id == 42))
+                self.assertEqual(self.commands(), [])
 
     def test_sparkle_build_must_increase_before_latest_activation(self):
         self.release.return_value = {"id": 42, "draft": False}

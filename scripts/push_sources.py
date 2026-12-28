@@ -36,7 +36,11 @@ def verify_gitee_source(commit, tag):
     git("merge-base", "--is-ancestor", commit, remote_main)
 
 
-def push(tag=None):
+HOSTS = {"GitHub": GITHUB, "Gitee": GITEE}
+
+
+def push(tag=None, *, host=None):
+    targets = HOSTS if host is None else {host: HOSTS[host]}
     if git("status", "--porcelain"):
         raise ValueError("Commit reviewed changes before syncing source")
     commit = git("rev-parse", "refs/heads/main")
@@ -47,7 +51,8 @@ def push(tag=None):
         git("merge-base", "--is-ancestor", git("rev-parse", tag + "^{commit}"), commit)
         refs.append("refs/tags/" + tag + ":refs/tags/" + tag)
     completed = []
-    for label, url in [("GitHub", GITHUB), ("Gitee", GITEE)]:
+    failed = []
+    for label, url in targets.items():
         try:
             git("push", "--atomic", url, *refs)
             if label == "GitHub":
@@ -56,11 +61,14 @@ def push(tag=None):
                 remote = gitee_refs("refs/heads/main").get("refs/heads/main")
             if remote != commit:
                 raise ValueError(label + " main verification failed")
-        except (subprocess.SubprocessError, ValueError) as error:
-            raise ValueError("Source sync incomplete; completed={}; failed={}. Retry the same command. {}".format(
-                completed, label, type(error).__name__)) from None
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as error:
+            failed.append(f"{label} ({type(error).__name__})")
+            continue
         completed.append(label)
         print(label + " source verified: " + commit, flush=True)
+
+    if failed:
+        raise ValueError(f"Source sync incomplete; completed={completed}; failed={', '.join(failed)}")
 
 
 if __name__ == "__main__":

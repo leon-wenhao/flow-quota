@@ -9,7 +9,7 @@ PUBLIC_REPO = "leon-wenhao/flow-quota"
 
 
 def run(*args, cwd=None):
-    return subprocess.check_output(args, cwd=cwd, text=True).strip()
+    return subprocess.check_output(args, cwd=cwd, text=True, timeout=300).strip()
 
 
 def api(endpoint, method="GET", payload=None, allow_missing=False):
@@ -17,7 +17,7 @@ def api(endpoint, method="GET", payload=None, allow_missing=False):
     if payload is not None:
         args += ["--input", "-"]
     result = subprocess.run(args, input=json.dumps(payload) if payload is not None else None,
-                            text=True, capture_output=True)
+                            text=True, capture_output=True, timeout=90)
     if result.returncode:
         # Only an explicit HTTP 404 is absence; auth/network errors must stop publication.
         try:
@@ -37,10 +37,14 @@ def slug(remote):
     return match[1]
 
 
-def check_repositories(repo):
+def check_origin(repo):
     source = slug(run("git", "remote", "get-url", "origin", cwd=ROOT))
     if repo != PUBLIC_REPO or source != repo:
         raise ValueError("Source and release must use leon-wenhao/flow-quota")
+
+
+def check_repositories(repo):
+    check_origin(repo)
     info = api("repos/" + repo)
     if info["private"] or info.get("archived") or info.get("default_branch") != "main":
         raise ValueError("The source/release repository must be public, active and use main")

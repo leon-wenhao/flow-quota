@@ -53,7 +53,9 @@
 
 ### 技术债、维护与回退
 
-首次 GitHub Actions 检查使用 Xcode 26.6、Swift 6.3.3。运行器上的 `/usr/local/bin/python3.13` 是符号链接，版本后缀测试改用独立的合成路径。并发运行时，设置 0.3 秒的模拟超时用例耗时 6.84 秒，另有连接读取等待超时和两秒冷却已过的失败。GitHub Actions 显式传入 `--no-parallel` 隔离测试间的调度干扰，保留原有用例、时间断言和覆盖率要求，测试内部的并发操作不变。本机按该参数复核 667 项通过，生产行覆盖率 79.65%。本地常规检查继续保留原有并发方式。
+首次 GitHub Actions 检查使用 Xcode 26.6、Swift 6.3.3。运行器上的 `/usr/local/bin/python3.13` 是符号链接，版本后缀测试改用独立的合成路径。并发运行时，设置 0.3 秒的模拟超时用例耗时 6.84 秒，另有连接读取等待超时和两秒冷却已过的失败。GitHub Actions 显式传入 `--no-parallel` 隔离测试间的调度干扰，保留原有用例、时间断言和覆盖率要求，测试内部的并发操作不变。本机按该参数复核 667 项通过，生产行覆盖率 79.65%。
+
+2026-12-28 在本机也复现了调度干扰。并行运行时，主线程轮询测试的等待上限为 3 秒，整个测试耗时 16.74 秒仍未观察到第二次读取。应用测试共报告 54 项断言问题，涉及退出回调、布局、轮询等。质量脚本统一显式使用 `--no-parallel`，避免多个测试争用主线程和窗口。用例内部并发、计时限制、检查范围及覆盖率基线保持不变。调整后同机完整检查通过 559 项 Swift Testing、33 项 XCTest 和 84 项 Python 测试，生产行覆盖率 79.65%。两次机器负载不同，不据此判断运行速度。如需对比并跑行为，可单独运行 `scripts/test-macos.sh --force-resolved-versions --enable-code-coverage`。
 
 - swift-format 只阻断新增的 NeverForceUnwrap 和 NeverUseForceTry。历史 6 处按文件、规则、语句摘要及次数限制，见 scripts/quality_checks/lint-baseline.json。涉及固定网址、常量策略、非空发送缓冲区及旧迁移模板，修改相关代码时复验并移除已消除的条目。其他格式规则无批量改写。
 - 本轮 196 个生产 Swift 文件中，AppUpdater、StatusItemController、ReconciledTrafficBreakdown 超过 300 行。分支提示优先复核 AgentRuntime、MihomoProxyAccumulator、DevelopmentServiceCheck。重复和单次引用仅作文本线索，尤其留意平台回调、动态入口和旧迁移，禁止据此删除代码。凭据扫描只覆盖常见私钥、令牌、带密码网址及私有产物，不替代历史审计或漏洞公告核查。

@@ -1,6 +1,6 @@
 # GitHub / Gitee 双源更新与发布
 
-2026-11-10 更新。借鉴狐文的“仓库固定文件提供更新元数据、Release 提供安装包”方式；Flow Quota 继续使用 Sparkle 2.10.1 原生更新和 Ed25519 签名。
+2026-12-28 更新。借鉴狐文的“仓库固定文件提供更新元数据、Release 提供安装包”方式；Flow Quota 继续使用 Sparkle 2.10.1 原生更新和 Ed25519 签名。
 
 ## 客户端入口
 
@@ -17,19 +17,14 @@
 
 源码 main、版本、构建号及 tag 在两端一致；tag 指向构建源码。双架构安装包只构建一次，镜像保持同一字节及签名。Gitee appcast 将 enclosure 改为对应 Gitee 安装包地址后单独签名；其余公共元数据保留原始 bundle 的审计数据。八项附件白名单不变，不提交 DMG、凭据或本机数据到 Git。
 
-`scripts/publish_dual.py` 顺序执行：
+自 0.1.24 起，`scripts/publish_dual.py` 校验共享构建包与本地源码后，按平台独立执行。两端各自检查凭据、仓库、源码 tag 和附件，分别拒绝版本及构建号回退。
 
-1. 验证干净源码及 bundle，双端推送源码和准确的 tag。
-2. 发布 GitHub 非 latest Release，在 Gitee 预览版中补齐缺失附件。
-3. 核对 Gitee 源码 tag／目标提交及八项匿名附件；逐项校验大小和 SHA-256，验证 feed 与安装包签名。发布说明以摘要一致的 `RELEASE-NOTES.md` 附件为准，正文仅用于平台展示。
-4. 预检 GitHub latest 和 Gitee 固定清单的版本／构建号递增约束。
-5. 将 Gitee Release 转为正式版，公开回读确认 tag、源码提交及正式状态。
-6. 在临时 Git 仓库提交两份当前清单和两份 `updates/versions/v版本/` 不可变清单，一次非强制推送到 `codex/update-feeds`；不操作调用者的索引、main 或 tag。
-7. 匿名回读四份原始文件，要求字节完全一致，然后激活 GitHub latest。
+- GitHub 核对正式附件后单独设置 latest，核对 Release ID、tag 以及客户端读取的公开清单。
+- Gitee 根据已上传附件的实际地址签署 appcast，匿名核验八项附件和 DMG 文件名。预检无回退后将预览版转为正式版，重新查询确认发布状态。通过同一次非强制推送写入两个当前清单和两个版本清单，匿名回读四份 XML，逐字节比对本地签名文件。平台可能替换正文，以摘要一致的 RELEASE-NOTES.md 附件为准。
 
 独立分支只用于发布签名 XML，不维护第二套应用实现。版本号和构建号必须同时递增；同版本只允许完全相同内容重试，不能改写历史清单。普通 Git 推送拒绝并发提交冲突。缺失／超大／非法签名清单、架构不一致、外部安装包地址、回退及同版本变更均停止发布。
 
-两端没有原子事务。`-publication.json` 分别记录 Gitee Release 正式发布、固定清单匿名核验通过和 GitHub latest 激活。若推送后回读失败，清单可能已经生效；保留同一 bundle 重试，GitHub latest 暂不推进。每次重试重新核对远端真实状态，不以本机记录代替验证。命令和凭据配置见 [macOS 发布流程](release-macos.md)。
+两端没有原子事务。`-publication.json` 分别记录 Gitee Release 正式发布、固定清单匿名核验通过和 GitHub latest 激活。任一端失败仍处理另一端，最终非零退出并记录失败阶段。若推送后回读失败，清单可能已经生效。保留同一 bundle 重试，不撤销成功端。每次重试重新核对远端真实状态，不以本机记录代替验证。命令和凭据配置见 [macOS 发布流程](release-macos.md)。
 
 ## 官方依据与验证范围
 

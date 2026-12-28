@@ -12,6 +12,7 @@ from pathlib import Path
 
 from public_repository import PUBLIC_REPO, ROOT, api, check_repositories, ensure_public_tag, run
 from release_bundle import validate_bundle
+from sparkle_feed import FEEDS
 
 
 def digest(path):
@@ -45,11 +46,26 @@ def release_for_tag(repo, tag):
     return next((item for page in pages for item in page if item["tag_name"] == tag), None)
 
 
-def activate_manifest(bundle, repo, tag, dry_run=False):
+def verify_latest(bundle, repo, tag, release_id):
+    current = api("repos/" + repo + "/releases/latest")
+    if current.get("tag_name") != tag or current.get("id") != release_id:
+        raise ValueError("GitHub latest readback differs from the verified release")
+    # Read the same public paths used by installed clients. Never forward gh credentials.
+    for name in (*FEEDS, "update-manifest.json"):
+        expected = (bundle / name).read_bytes()
+        url = f"https://github.com/{repo}/releases/latest/download/{name}"
+        data = subprocess.check_output(["curl", "-q", "-fsSL", "--proto", "=https",
+            "--max-time", "30", "--max-filesize", str(len(expected)),
+            "-H", "Cache-Control: no-cache", url], timeout=35)
+        if data != expected:
+            raise ValueError("GitHub anonymous latest readback mismatch: " + name)
+
+
+def activate_manifest(bundle, repo, tag):
     # Check published state and assets again, including when resuming activation.
     manifest, assets = validate_bundle(bundle, repo)
     release = release_for_tag(repo, tag)
-    if release is None or release["draft"]:
+    if release is None or release["draft"] or release.get("prerelease"):
         raise ValueError("Cannot activate an unpublished release")
     verify_assets(api("repos/{}/releases/{}/assets".format(repo, release["id"])), assets, True)
     latest = api("repos/" + repo + "/releases/latest", allow_missing=True)
@@ -76,8 +92,9 @@ def activate_manifest(bundle, repo, tag, dry_run=False):
                     or old["build"] <= 0 or manifest["build"] <= old["build"]):
                 raise ValueError("Sparkle requires a strictly increasing internal build")
     # Latest attachment URLs are activated only after the complete release is verified.
-    if not dry_run:
+    if latest is None or latest["tag_name"] != tag:
         run("gh", "release", "edit", tag, "--repo", repo, "--latest")
+    verify_latest(bundle, repo, tag, release["id"])
 
 
 def publish(bundle, repo, activate):
@@ -110,8 +127,6 @@ def publish(bundle, repo, activate):
     if activate:
         activate_manifest(bundle, repo, tag)
         print("Activated latest Release appcasts and update-manifest.json")
-    else:
-        print("Manifest not activated; rerun with --activate-manifest after review")
 
 
 if __name__ == "__main__":

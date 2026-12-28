@@ -47,9 +47,8 @@ def python_tests():
 
 def swift_tests(filters):
     args = ["--filter", filters] if filters else ["--enable-code-coverage"]
-    # The hosted runner can starve timer and cancellation tests when all suites share one process.
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        args.append("--no-parallel")
+    # UI suites share the main actor and WindowServer, including on loaded developer Macs.
+    args.append("--no-parallel")
     log = run("swift", [*SWIFT, *args])
     swift = sum(map(int, re.findall(r"Test run with (\d+) tests? .*?passed", log)))
     xctest = sum(map(int, re.findall(r"Test Suite 'All tests' passed.*\n\s*Executed (\d+)", log)))
@@ -63,7 +62,7 @@ def swift_tests(filters):
 
 
 def performance():
-    # Keep these samples separate from the parallel test run and its coverage profile.
+    # Keep these samples separate from the full test run and its coverage profile.
     os.environ["LLVM_PROFILE_FILE"] = os.devnull
     samples = []
     for index in range(3):

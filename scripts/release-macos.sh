@@ -16,7 +16,7 @@ Usage: scripts/release-macos.sh [options]
 Build two macOS DMGs and an audited release bundle. Source and DMGs share the public project repository.
   --output-dir PATH        New local output directory
   --publish                Publish the same bundle to GitHub and Gitee
-  --activate-manifest      Activate both update sources after anonymous verification
+  --activate-manifest      Activate each verified update source independently
   --repo OWNER/REPO        Must be leon-wenhao/flow-quota
 
 Set versions with scripts/set-version.sh before building.
@@ -47,7 +47,10 @@ fi
 # working in the original checkout without changing either architecture's source.
 ORIGINAL_ROOT="$ROOT"
 SOURCE_COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
-SOURCE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/flow-quota-release.XXXXXX")"
+# Keep SwiftPM and Clang on one physical module cache path on macOS.
+TMPDIR="$(cd "${TMPDIR:-/tmp}" && pwd -P)"
+export TMPDIR
+SOURCE_ROOT="$(mktemp -d "$TMPDIR/flow-quota-release.XXXXXX")"
 trap 'rm -rf "$SOURCE_ROOT"' EXIT
 git -C "$ROOT" archive --format=tar "$SOURCE_COMMIT" | tar -xf - -C "$SOURCE_ROOT"
 ROOT="$SOURCE_ROOT"
@@ -80,18 +83,7 @@ for file in release.json python.log swift.log; do
 done
 echo "Release checks: $report"
 if ((gate_status)); then exit "$gate_status"; fi
-if $PUBLISH; then
-    command -v gh >/dev/null || { echo "Install gh and authenticate first." >&2; exit 1; }
-    gh auth status --hostname github.com >/dev/null
-    /usr/bin/python3 - "$ORIGINAL_ROOT/scripts" "$REPO" <<'PY_CHECK'
-import sys
-sys.path.insert(0, sys.argv[1])
-from public_repository import check_repositories
-from gitee_api import GiteeAPI, credential
-check_repositories(sys.argv[2])
-GiteeAPI(credential()).preflight()
-PY_CHECK
-fi
+# Each host checks its credentials in publish_dual before its own remote writes.
 INFO="$ROOT/macos/Configuration/Info.plist"
 [[ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$INFO")" == "$VERSION" &&
    "$(/usr/bin/plutil -extract CFBundleVersion raw "$INFO")" == "$BUILD" ]] || {

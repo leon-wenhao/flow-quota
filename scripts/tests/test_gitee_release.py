@@ -12,7 +12,6 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import gitee_release
-import publish_dual
 import push_sources
 import sparkle_feed
 
@@ -192,81 +191,6 @@ class GiteeReleaseTests(unittest.TestCase):
         self.assertEqual(len(self.api.uploads), 8)
 
 
-class DualPublisherTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.bundle = Path(temporary.name) / "bundle"
-        self.bundle.mkdir()
-        (self.bundle / "release-manifest.json").write_text(json.dumps({"sourceCommit": "a" * 40}))
-        self.events = []
-        self.manifest = {"version": "0.1.12", "build": 33}
-        replacements = {"validate_bundle": mock.Mock(return_value=(self.manifest, [])),
-            "credential": mock.Mock(return_value="private"), "check_repositories": mock.Mock(),
-            "git": mock.Mock(return_value=""), "push": mock.Mock(side_effect=lambda _: self.events.append("sources")),
-            "publish": mock.Mock(side_effect=lambda *a: self.events.append("github-published")),
-            "activate_manifest": mock.Mock(side_effect=lambda *a, **kw: self.events.append("github-preflight" if kw else "github-active")),
-            "publish_feeds": mock.Mock(side_effect=lambda *a, **kw:
-                self.events.append("feeds-preflight" if kw else "feeds-active")),
-            "GiteeAPI": mock.Mock(), "GiteeRelease": mock.Mock()}
-        for name, value in replacements.items():
-            patcher = mock.patch.object(publish_dual, name, value)
-            setattr(self, name, patcher.start())
-            self.addCleanup(patcher.stop)
-        self.mirror = self.GiteeRelease.return_value
-        self.mirror.stage.side_effect = lambda: self.events.append("gitee-verified")
-        self.mirror.activate.side_effect = lambda: self.events.append("gitee-active")
-
-    def test_activate_only_after_both_verified_and_github_rollback_preflight(self):
-        publish_dual.publish_dual(self.bundle, True)
-        self.assertEqual(self.events, ["sources", "github-published", "gitee-verified", "github-preflight", "feeds-preflight", "gitee-active", "feeds-active", "github-active"])
-
-    def test_partial_publication_receipt_and_no_activation_on_gitee_failure(self):
-        self.mirror.stage.side_effect = ValueError("upload failed")
-        with self.assertRaises(ValueError):
-            publish_dual.publish_dual(self.bundle, True)
-        self.activate_manifest.assert_not_called()
-        self.mirror.activate.assert_not_called()
-        state = json.loads((self.bundle.parent / "bundle-publication.json").read_text())
-        self.assertTrue(state["githubPublished"])
-        self.assertFalse(state["giteeVerified"])
-
-    def test_missing_credential_fails_before_tag_push_or_publication(self):
-        self.credential.side_effect = ValueError("credential missing")
-        with self.assertRaises(ValueError):
-            publish_dual.publish_dual(self.bundle, True)
-        self.push.assert_not_called()
-        self.publish.assert_not_called()
-        self.assertEqual(self.git.call_count, 1)  # read-only status
-
-    def test_staging_does_not_activate_and_rollback_failure_keeps_both_inactive(self):
-        publish_dual.publish_dual(self.bundle, False)
-        self.activate_manifest.assert_not_called()
-        self.mirror.activate.assert_not_called()
-        self.activate_manifest.side_effect = ValueError("rollback")
-        with self.assertRaises(ValueError):
-            publish_dual.publish_dual(self.bundle, True)
-        self.mirror.activate.assert_not_called()
-
-    def test_raw_feed_readback_failure_preserves_partial_state_and_skips_github_latest(self):
-        self.publish_feeds.side_effect = [None, ValueError("raw unavailable")]
-        with self.assertRaisesRegex(ValueError, "raw unavailable"):
-            publish_dual.publish_dual(self.bundle, True)
-        state = json.loads((self.bundle.parent / "bundle-publication.json").read_text())
-        self.assertTrue(state["giteeFormal"])
-        self.assertFalse(state["giteeActivated"])
-        self.assertFalse(state["githubActivated"])
-        self.activate_manifest.assert_called_once_with(self.bundle.resolve(), publish_dual.PUBLIC_REPO,
-                                                      "v0.1.12", dry_run=True)
-
-    def test_source_sync_failure_cannot_publish_either_release(self):
-        self.push.side_effect = ValueError("partial source sync")
-        with self.assertRaises(ValueError):
-            publish_dual.publish_dual(self.bundle, True)
-        self.publish.assert_not_called()
-        self.mirror.stage.assert_not_called()
-
-
 class SourceSyncTests(unittest.TestCase):
     @mock.patch.object(push_sources, "api")
     @mock.patch.object(push_sources, "git")
@@ -288,6 +212,20 @@ class SourceSyncTests(unittest.TestCase):
         pushes = [args for args in commands if args[0] == "push"]
         self.assertEqual([args[2] for args in pushes], [push_sources.GITHUB, push_sources.GITEE])
         self.assertTrue(all(args[1] == "--atomic" and "--force" not in args for args in pushes))
+
+    @mock.patch.object(push_sources, "gitee_refs", return_value={"refs/heads/main": "a" * 40})
+    @mock.patch.object(push_sources, "git")
+    def test_github_failure_does_not_skip_gitee(self, git, refs):
+        def command(*args):
+            if args[0] == "rev-parse":
+                return "a" * 40
+            if args[:3] == ("push", "--atomic", push_sources.GITHUB):
+                raise OSError("offline")
+            return ""
+        git.side_effect = command
+        with self.assertRaisesRegex(ValueError, "completed=.*Gitee.*failed=GitHub"):
+            push_sources.push()
+        refs.assert_called_once_with("refs/heads/main")
 
     @mock.patch.object(push_sources, "gitee_refs")
     def test_gitee_tag_conflict_fails_before_ancestry_check(self, refs):
